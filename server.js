@@ -1,6 +1,7 @@
 require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
+const path = require("path");
 
 const app = express();
 app.use(cors());
@@ -24,8 +25,31 @@ const SAMPLE_LIVE_MATCHES = [
     lineups: {
       homeFormation: "4-3-3",
       awayFormation: "4-3-3",
-      homeXI: ["Ederson", "Walker", "Dias", "Gvardiol", "Rodri", "Silva", "De Bruyne", "Foden", "Doku", "Haaland"],
-      awayXI: ["Raya", "White", "Saliba", "Gabriel", "Timber", "Rice", "Odegaard", "Partey", "Saka", "Martinelli", "Havertz"]
+      homeXI: [
+        "Ederson",
+        "Walker",
+        "Dias",
+        "Gvardiol",
+        "Rodri",
+        "Silva",
+        "De Bruyne",
+        "Foden",
+        "Doku",
+        "Haaland"
+      ],
+      awayXI: [
+        "Raya",
+        "White",
+        "Saliba",
+        "Gabriel",
+        "Timber",
+        "Rice",
+        "Odegaard",
+        "Partey",
+        "Saka",
+        "Martinelli",
+        "Havertz"
+      ]
     },
     events: [
       { minute: 19, team: "Manchester City", type: "Goal", detail: "Normal Goal", player: "E. Haaland" },
@@ -112,6 +136,11 @@ async function pollLiveMatches() {
   }
 }
 
+// Serve the Divya Sport web UI
+app.get("/", (req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
+
 // Health & status check
 app.get("/api/health", (req, res) => {
   res.json({
@@ -196,4 +225,3 @@ app.listen(PORT, async () => {
   await pollLiveMatches();
   setInterval(pollLiveMatches, LIVE_POLL_MS);
 });
-  
