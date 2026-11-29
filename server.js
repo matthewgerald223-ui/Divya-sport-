@@ -1,227 +1,191 @@
-require("dotenv").config();
 const express = require("express");
-const cors = require("cors");
 const path = require("path");
 
 const app = express();
-app.use(cors());
-app.use(express.json());
-
 const PORT = process.env.PORT || 3000;
-const API_KEY = process.env.FOOTBALL_API_KEY || "";
-const API_BASE = process.env.FOOTBALL_API_BASE || "https://v3.football.api-sports.io";
-const LIVE_POLL_MS = (Number(process.env.LIVE_POLL_SECONDS) || 25) * 1000;
+const FOOTBALL_DATA_TOKEN =
+  process.env.FOOTBALL_DATA_TOKEN || process.env.FOOTBALL_API_KEY || "";
+const CACHE_TTL_MS = Number(process.env.CACHE_SECONDS || 60) * 1000;
+const API_URL = "https://api.football-data.org/v4/matches";
 
-// Fallback sample matches so you can test before adding a key or between live windows
-const SAMPLE_LIVE_MATCHES = [
+let matchesCache = {
+  updatedAt: 0,
+  data: null
+};
+
+const SAMPLE_MATCHES = [
   {
-    fixtureId: 900101,
-    league: "Premier League",
-    status: "2H",
-    elapsed: 67,
-    home: { id: 50, name: "Manchester City", goals: 2 },
-    away: { id: 42, name: "Arsenal", goals: 1 },
-    lineupsAvailable: true,
-    lineups: {
-      homeFormation: "4-3-3",
-      awayFormation: "4-3-3",
-      homeXI: [
-        "Ederson",
-        "Walker",
-        "Dias",
-        "Gvardiol",
-        "Rodri",
-        "Silva",
-        "De Bruyne",
-        "Foden",
-        "Doku",
-        "Haaland"
-      ],
-      awayXI: [
-        "Raya",
-        "White",
-        "Saliba",
-        "Gabriel",
-        "Timber",
-        "Rice",
-        "Odegaard",
-        "Partey",
-        "Saka",
-        "Martinelli",
-        "Havertz"
-      ]
-    },
+    id: "sample-mci-ars",
+    competition: "Premier League",
+    status: "LIVE",
+    rawStatus: "IN_PLAY",
+    minute: "67'",
+    kickoff: null,
+    homeTeam: "Manchester City",
+    awayTeam: "Arsenal",
+    homeScore: 2,
+    awayScore: 1,
     events: [
-      { minute: 19, team: "Manchester City", type: "Goal", detail: "Normal Goal", player: "E. Haaland" },
-      { minute: 41, team: "Arsenal", type: "Goal", detail: "Normal Goal", player: "B. Saka" },
-      { minute: 58, team: "Manchester City", type: "Goal", detail: "Normal Goal", player: "P. Foden" }
+      "19' E. Haaland (Manchester City) — Normal Goal",
+      "41' B. Saka (Arsenal) — Normal Goal",
+      "58' P. Foden (Manchester City) — Normal Goal"
     ]
   }
 ];
 
-const state = {
-  liveMatches: SAMPLE_LIVE_MATCHES,
-  lastUpdated: null,
-  sourceMode: API_KEY ? "live-api" : "sample-fallback",
-  lastError: null,
-  lineupsCache: new Map(), // fixtureId -> { data, fetchedAt }
-  eventsCache: new Map()   // fixtureId -> { data, fetchedAt }
-};
+function formatStatusLabel(status) {
+  switch (status) {
+    case "IN_PLAY":
+      return "LIVE";
+    case "PAUSED":
+      return "HT";
+    case "FINISHED":
+      return "FT";
+    case "TIMED":
+    case "SCHEDULED":
+      return "UPCOMING";
+    case "POSTPONED":
+      return "POSTPONED";
+    case "CANCELLED":
+      return "CANCELLED";
+    default:
+      return status || "SCHEDULED";
+  }
+}
 
-function formatLiveFixture(item) {
+function mapMatch(match) {
+  const isLiveOrFinished = ["IN_PLAY", "PAUSED", "FINISHED"].includes(
+    match.status
+  );
+  const homeScore = isLiveOrFinished
+    ? (match.score?.fullTime?.home ?? match.score?.halfTime?.home ?? 0)
+    : null;
+  const awayScore = isLiveOrFinished
+    ? (match.score?.fullTime?.away ?? match.score?.halfTime?.away ?? 0)
+    : null;
+
   return {
-    fixtureId: item.fixture?.id,
-    league: item.league?.name || "Football",
-    country: item.league?.country || "",
-    status: item.fixture?.status?.short || "NS",
-    elapsed: item.fixture?.status?.elapsed ?? null,
-    home: {
-      id: item.teams?.home?.id,
-      name: item.teams?.home?.name,
-      goals: item.goals?.home ?? 0
-    },
-    away: {
-      id: item.teams?.away?.id,
-      name: item.teams?.away?.name,
-      goals: item.goals?.away ?? 0
-    },
-    events: Array.isArray(item.events)
-      ? item.events.map((ev) => ({
-          minute: ev.time?.elapsed ?? null,
-          team: ev.team?.name || "",
-          type: ev.type || "",
-          detail: ev.detail || "",
-          player: ev.player?.name || ""
-        }))
-      : []
+    id: match.id,
+    competition: match.competition?.name || "Football",
+    competitionCode: match.competition?.code || "",
+    status: formatStatusLabel(match.status),
+    rawStatus: match.status || "SCHEDULED",
+    minute:
+      match.status === "IN_PLAY" && match.minute ? `${match.minute}'` : "",
+    kickoff: match.utcDate || null,
+    homeTeam: match.homeTeam?.shortName || match.homeTeam?.name || "Home Team",
+    awayTeam: match.awayTeam?.shortName || match.awayTeam?.name || "Away Team",
+    homeScore,
+    awayScore,
+    events: []
   };
 }
 
-async function fetchFromApiSports(pathWithQuery) {
-  const res = await fetch(`${API_BASE}${pathWithQuery}`, {
-    headers: {
-      "x-apisports-key": API_KEY
-    }
+app.use(express.static(path.join(__dirname)));
+
+app.get("/api/health", (req, res) => {
+  res.json({
+    ok: true,
+    service: "Divya Sport",
+    provider: FOOTBALL_DATA_TOKEN ? "football-data.org" : "sample-fallback",
+    hasToken: Boolean(FOOTBALL_DATA_TOKEN),
+    cacheAgeSeconds: matchesCache.updatedAt
+      ? Math.floor((Date.now() - matchesCache.updatedAt) / 1000)
+      : null
   });
+});
 
-  if (!res.ok) {
-    throw new Error(`API-Football responded with status ${res.status}`);
+app.get("/api/matches/live", async (req, res) => {
+  const now = Date.now();
+
+  if (matchesCache.data && now - matchesCache.updatedAt < CACHE_TTL_MS) {
+    return res.json({
+      ...matchesCache.data,
+      cached: true
+    });
   }
 
-  const json = await res.json();
-  if (json.errors && Object.keys(json.errors).length > 0) {
-    throw new Error(`API error: ${JSON.stringify(json.errors)}`);
-  }
-
-  return json.response || [];
-}
-
-async function pollLiveMatches() {
-  if (!API_KEY) {
-    state.sourceMode = "sample-fallback";
-    state.lastUpdated = new Date().toISOString();
-    return;
+  if (!FOOTBALL_DATA_TOKEN) {
+    return res.json({
+      mode: "sample-fallback",
+      provider: "sample-fallback",
+      cached: false,
+      count: SAMPLE_MATCHES.length,
+      matches: SAMPLE_MATCHES
+    });
   }
 
   try {
-    const rawMatches = await fetchFromApiSports("/fixtures?live=all");
-    state.liveMatches = rawMatches.map(formatLiveFixture);
-    state.lastUpdated = new Date().toISOString();
-    state.sourceMode = "live-api";
-    state.lastError = null;
-    console.log(`[Divya Sport] Polled ${state.liveMatches.length} live matches at ${state.lastUpdated}`);
-  } catch (err) {
-    state.lastError = err.message;
-    console.error("[Divya Sport] Live poll error:", err.message);
-  }
-}
+    const response = await fetch(API_URL, {
+      method: "GET",
+      headers: {
+        "X-Auth-Token": FOOTBALL_DATA_TOKEN,
+        Accept: "application/json"
+      }
+    });
 
-// Serve the Divya Sport web UI
-app.get("/", (req, res) => {
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(
+        `football-data.org HTTP ${response.status}: ${errorText.slice(0, 140)}`
+      );
+    }
+
+    const json = await response.json();
+    const rawMatches = Array.isArray(json.matches) ? json.matches : [];
+
+    const liveMatches = rawMatches.filter((m) =>
+      ["IN_PLAY", "PAUSED"].includes(m.status)
+    );
+    const activeList = liveMatches.length > 0 ? liveMatches : rawMatches;
+    const mappedMatches = activeList.map(mapMatch);
+
+    const payload = {
+      mode:
+        liveMatches.length > 0
+          ? "football-data-live"
+          : rawMatches.length > 0
+            ? "football-data-today"
+            : "sample-fallback",
+      provider: "football-data.org",
+      cached: false,
+      liveCount: liveMatches.length,
+      count: mappedMatches.length > 0 ? mappedMatches.length : SAMPLE_MATCHES.length,
+      matches: mappedMatches.length > 0 ? mappedMatches : SAMPLE_MATCHES
+    };
+
+    matchesCache = {
+      updatedAt: now,
+      data: payload
+    };
+
+    return res.json(payload);
+  } catch (err) {
+    console.error("Error fetching from football-data.org:", err.message);
+
+    if (matchesCache.data) {
+      return res.json({
+        ...matchesCache.data,
+        cached: true,
+        staleWarning: err.message
+      });
+    }
+
+    return res.json({
+      mode: "sample-fallback",
+      provider: "football-data.org",
+      cached: false,
+      error: err.message,
+      count: SAMPLE_MATCHES.length,
+      matches: SAMPLE_MATCHES
+    });
+  }
+});
+
+app.get("*", (req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
 
-// Health & status check
-app.get("/api/health", (req, res) => {
-  res.json({
-    app: "Divya Sport",
-    status: "ok",
-    mode: state.sourceMode,
-    liveCount: state.liveMatches.length,
-    lastUpdated: state.lastUpdated,
-    lastError: state.lastError
-  });
-});
-
-// Cached live matches endpoint for the app
-app.get("/api/matches/live", (req, res) => {
-  res.json({
-    app: "Divya Sport",
-    mode: state.sourceMode,
-    lastUpdated: state.lastUpdated,
-    count: state.liveMatches.length,
-    matches: state.liveMatches
-  });
-});
-
-// Cached starting lineups endpoint (caches for 5 minutes once loaded)
-app.get("/api/matches/:fixtureId/lineups", async (req, res) => {
-  const { fixtureId } = req.params;
-  const cached = state.lineupsCache.get(fixtureId);
-  const fiveMinutes = 5 * 60 * 1000;
-
-  if (cached && Date.now() - cached.fetchedAt < fiveMinutes) {
-    return res.json({ fixtureId, cached: true, lineups: cached.data });
-  }
-
-  if (!API_KEY) {
-    const sample = SAMPLE_LIVE_MATCHES.find((m) => String(m.fixtureId) === String(fixtureId));
-    return res.json({
-      fixtureId,
-      mode: "sample-fallback",
-      lineups: sample ? sample.lineups : null
-    });
-  }
-
-  try {
-    const rawLineups = await fetchFromApiSports(`/fixtures/lineups?fixture=${fixtureId}`);
-    state.lineupsCache.set(fixtureId, { data: rawLineups, fetchedAt: Date.now() });
-    res.json({ fixtureId, cached: false, lineups: rawLineups });
-  } catch (err) {
-    res.status(502).json({ error: err.message });
-  }
-});
-
-// Cached match events endpoint (goals, cards, substitutions)
-app.get("/api/matches/:fixtureId/events", async (req, res) => {
-  const { fixtureId } = req.params;
-  const cached = state.eventsCache.get(fixtureId);
-  const twentySeconds = 20 * 1000;
-
-  if (cached && Date.now() - cached.fetchedAt < twentySeconds) {
-    return res.json({ fixtureId, cached: true, events: cached.data });
-  }
-
-  if (!API_KEY) {
-    const sample = SAMPLE_LIVE_MATCHES.find((m) => String(m.fixtureId) === String(fixtureId));
-    return res.json({
-      fixtureId,
-      mode: "sample-fallback",
-      events: sample ? sample.events : []
-    });
-  }
-
-  try {
-    const rawEvents = await fetchFromApiSports(`/fixtures/events?fixture=${fixtureId}`);
-    state.eventsCache.set(fixtureId, { data: rawEvents, fetchedAt: Date.now() });
-    res.json({ fixtureId, cached: false, events: rawEvents });
-  } catch (err) {
-    res.status(502).json({ error: err.message });
-  }
-});
-
-app.listen(PORT, async () => {
+app.listen(PORT, () => {
   console.log(`Divya Sport backend running on http://localhost:${PORT}`);
-  await pollLiveMatches();
-  setInterval(pollLiveMatches, LIVE_POLL_MS);
 });
