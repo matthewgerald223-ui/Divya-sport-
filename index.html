@@ -17,7 +17,6 @@
       --live: #22c55e;
       --star: #facc15;
       --lock: #f59e0b;
-      --miss: #ef4444;
     }
 
     * {
@@ -256,7 +255,6 @@
       grid-template-columns: 64px 1fr auto 32px;
       align-items: center;
       gap: 10px;
-      cursor: pointer;
     }
 
     .time-col {
@@ -346,6 +344,7 @@
       color: var(--star);
     }
 
+    /* Prediction Bar & Kickoff Lock */
     .pred-bar {
       display: flex;
       align-items: center;
@@ -360,13 +359,7 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-
-    .pred-choices::-webkit-scrollbar {
-      display: none;
+      flex: 1;
     }
 
     .pick-btn {
@@ -377,8 +370,6 @@
       padding: 5px 9px;
       font-size: 0.72rem;
       font-weight: 700;
-      white-space: nowrap;
-      flex-shrink: 0;
       cursor: pointer;
       transition: 0.12s ease;
     }
@@ -417,16 +408,6 @@
       background: rgba(245, 158, 11, 0.14);
     }
 
-    .lock-tag.won {
-      color: var(--live);
-      background: rgba(34, 197, 94, 0.16);
-    }
-
-    .lock-tag.missed {
-      color: var(--miss);
-      background: rgba(239, 68, 68, 0.16);
-    }
-
     .empty-box {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -446,103 +427,6 @@
       padding: 7px 14px;
       font-size: 0.82rem;
       cursor: pointer;
-    }
-
-    /* Match Detail Sheet */
-    .sheet-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.72);
-      z-index: 40;
-      display: none;
-      align-items: flex-end;
-      justify-content: center;
-    }
-
-    .sheet-backdrop.open {
-      display: flex;
-    }
-
-    .sheet {
-      width: 100%;
-      max-width: 640px;
-      background: var(--surface);
-      border-top: 1px solid var(--border);
-      border-radius: 16px 16px 0 0;
-      padding: 16px 18px 26px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .sheet-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-
-    .sheet-league {
-      font-size: 0.8rem;
-      font-weight: 700;
-      color: var(--accent);
-    }
-
-    .close-sheet-btn {
-      background: var(--row);
-      border: 1px solid var(--border);
-      color: var(--text);
-      border-radius: 999px;
-      padding: 4px 10px;
-      font-size: 0.78rem;
-      cursor: pointer;
-    }
-
-    .sheet-matchup {
-      display: grid;
-      grid-template-columns: 1fr auto 1fr;
-      align-items: center;
-      gap: 10px;
-      text-align: center;
-      background: var(--row);
-      padding: 14px 12px;
-      border-radius: 12px;
-    }
-
-    .sheet-team {
-      font-size: 0.95rem;
-      font-weight: 700;
-    }
-
-    .sheet-score {
-      font-size: 1.25rem;
-      font-weight: 800;
-      padding: 4px 10px;
-      border-radius: 8px;
-      background: var(--surface);
-    }
-
-    .sheet-meta-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 8px;
-    }
-
-    .sheet-meta-box {
-      background: var(--row);
-      border-radius: 10px;
-      padding: 10px 12px;
-    }
-
-    .sheet-meta-label {
-      font-size: 0.7rem;
-      color: var(--muted);
-    }
-
-    .sheet-meta-val {
-      font-size: 0.86rem;
-      font-weight: 700;
-      margin-top: 3px;
     }
   </style>
 </head>
@@ -584,38 +468,6 @@
     </main>
   </div>
 
-  <div class="sheet-backdrop" id="sheetBackdrop" aria-hidden="true">
-    <div class="sheet" role="dialog" aria-modal="true">
-      <div class="sheet-top">
-        <span class="sheet-league" id="sheetLeague">Competition</span>
-        <button class="close-sheet-btn" id="closeSheetBtn" type="button">Close</button>
-      </div>
-      <div class="sheet-matchup">
-        <div class="sheet-team" id="sheetHome">Home</div>
-        <div class="sheet-score" id="sheetScore">- : -</div>
-        <div class="sheet-team" id="sheetAway">Away</div>
-      </div>
-      <div class="sheet-meta-grid">
-        <div class="sheet-meta-box">
-          <div class="sheet-meta-label">Status / Clock</div>
-          <div class="sheet-meta-val" id="sheetStatus">-</div>
-        </div>
-        <div class="sheet-meta-box">
-          <div class="sheet-meta-label">Kickoff</div>
-          <div class="sheet-meta-val" id="sheetKickoff">-</div>
-        </div>
-        <div class="sheet-meta-box">
-          <div class="sheet-meta-label">Your Pick</div>
-          <div class="sheet-meta-val" id="sheetPick">None</div>
-        </div>
-        <div class="sheet-meta-box">
-          <div class="sheet-meta-label">Favorite</div>
-          <div class="sheet-meta-val" id="sheetFav">Not starred</div>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <script>
     const LEAGUE_LABELS = {
       "Primera Division": "LaLiga",
@@ -636,17 +488,6 @@
     const filterBar = document.getElementById("filterBar");
     const liveOnlyBtn = document.getElementById("liveOnlyBtn");
     const matchesContent = document.getElementById("matchesContent");
-
-    const sheetBackdrop = document.getElementById("sheetBackdrop");
-    const closeSheetBtn = document.getElementById("closeSheetBtn");
-    const sheetLeague = document.getElementById("sheetLeague");
-    const sheetHome = document.getElementById("sheetHome");
-    const sheetAway = document.getElementById("sheetAway");
-    const sheetScore = document.getElementById("sheetScore");
-    const sheetStatus = document.getElementById("sheetStatus");
-    const sheetKickoff = document.getElementById("sheetKickoff");
-    const sheetPick = document.getElementById("sheetPick");
-    const sheetFav = document.getElementById("sheetFav");
 
     let allMatches = [];
     let selectedScope = "TODAY";
@@ -671,29 +512,11 @@
       return TEAM_LABELS[rawTeam] || rawTeam || "Team";
     }
 
-    function shortPickLabel(teamName) {
-      const words = String(teamName).trim().split(/\s+/);
-      return words[0];
-    }
-
     function formatKickoff(utcDate) {
       if (!utcDate) return "TBD";
       const d = new Date(utcDate);
       if (Number.isNaN(d.getTime())) return "TBD";
       return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-    }
-
-    function formatFullKickoff(utcDate) {
-      if (!utcDate) return "TBD";
-      const d = new Date(utcDate);
-      if (Number.isNaN(d.getTime())) return "TBD";
-      return d.toLocaleString([], {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false
-      });
     }
 
     function formatShortDay(utcDate) {
@@ -709,15 +532,6 @@
       const kickoffMs = new Date(match.kickoff).getTime();
       if (Number.isNaN(kickoffMs)) return false;
       return Date.now() >= kickoffMs;
-    }
-
-    function evaluateFinishedPick(match, pick) {
-      if (!match.isFinished || !pick) return null;
-      const h = Number(match.homeScore);
-      const a = Number(match.awayScore);
-      if (Number.isNaN(h) || Number.isNaN(a)) return null;
-      const actual = h > a ? "HOME" : a > h ? "AWAY" : "DRAW";
-      return pick === actual ? "WON" : "MISSED";
     }
 
     function normalizeMatch(m, idx) {
@@ -803,12 +617,11 @@
     function renderPredictionBar(match) {
       const locked = isKickoffLocked(match);
       const savedPick = predictions[match.id] || null;
-      const settlement = evaluateFinishedPick(match, savedPick);
 
       const options = [
-        { code: "HOME", label: `1 · ${shortPickLabel(match.homeTeam)}` },
-        { code: "DRAW", label: "Draw" },
-        { code: "AWAY", label: `2 · ${shortPickLabel(match.awayTeam)}` }
+        { code: "HOME", label: `1 · ${match.homeTeam.split(" ")[0]}` },
+        { code: "DRAW", label: "X · Draw" },
+        { code: "AWAY", label: `2 · ${match.awayTeam.split(" ")[0]}` }
       ];
 
       const buttonsHtml = options
@@ -826,14 +639,9 @@
         })
         .join("");
 
-      let statusBadge = `<span class="lock-tag open">${savedPick ? `Picked: ${savedPick}` : "Open pre-match"}</span>`;
-      if (settlement === "WON") {
-        statusBadge = `<span class="lock-tag won">✓ Won (${savedPick})</span>`;
-      } else if (settlement === "MISSED") {
-        statusBadge = `<span class="lock-tag missed">✕ Missed (${savedPick})</span>`;
-      } else if (locked) {
-        statusBadge = `<span class="lock-tag locked">🔒 Locked${savedPick ? ` (${savedPick})` : ""}</span>`;
-      }
+      const statusBadge = locked
+        ? `<span class="lock-tag locked">🔒 Locked${savedPick ? ` (${savedPick})` : ""}</span>`
+        : `<span class="lock-tag open">${savedPick ? `Picked: ${savedPick}` : "Open pre-match"}</span>`;
 
       return `
         <div class="pred-bar">
@@ -841,30 +649,6 @@
           ${statusBadge}
         </div>
       `;
-    }
-
-    function openMatchSheet(matchId) {
-      const m = allMatches.find((item) => item.id === matchId);
-      if (!m) return;
-      const pick = predictions[m.id] || "No pick";
-      const fav = favorites.has(m.id);
-
-      sheetLeague.textContent = m.competition;
-      sheetHome.textContent = m.homeTeam;
-      sheetAway.textContent = m.awayTeam;
-      sheetScore.textContent = `${m.homeScore} : ${m.awayScore}`;
-      sheetStatus.textContent = m.isLive ? `LIVE (${m.timeDisplay})` : m.isFinished ? "Full Time (FT)" : "Upcoming";
-      sheetKickoff.textContent = formatFullKickoff(m.kickoff);
-      sheetPick.textContent = pick;
-      sheetFav.textContent = fav ? "★ Starred" : "Not starred";
-
-      sheetBackdrop.classList.add("open");
-      sheetBackdrop.setAttribute("aria-hidden", "false");
-    }
-
-    function closeMatchSheet() {
-      sheetBackdrop.classList.remove("open");
-      sheetBackdrop.setAttribute("aria-hidden", "true");
     }
 
     function render() {
@@ -943,11 +727,132 @@
                     : "is-upcoming";
                 return `
                   <article class="match-card">
-                    <div class="match-row" data-detail-id="${escapeHtml(m.id)}">
+                    <div class="match-row">
                       <div class="time-col ${m.isLive ? "is-live" : ""}">
-                        <div>${escapeHtml(m.timeDisplay)}</div>${m.dayLabel ? `<div class="date-sub">${escapeHtml(m.dayLabel)}</div>` : ""}
+                        <div>${escapeHtml(m.timeDisplay)}</div>
+                        ${m.dayLabel ? `<div class="date-sub">${escapeHtml(m.dayLabel)}</div>` : ""}
                       </div>
                       <div class="teams-col">
                         <div class="team-line">
                           <span class="team-dot">${escapeHtml(m.homeTeam.charAt(0).toUpperCase())}</span>
-                          <span>${escapeHtml(m.homeTeam)}
+                          <span>${escapeHtml(m.homeTeam)}</span>
+                        </div>
+                        <div class="team-line">
+                          <span class="team-dot">${escapeHtml(m.awayTeam.charAt(0).toUpperCase())}</span>
+                          <span>${escapeHtml(m.awayTeam)}</span>
+                        </div>
+                      </div>
+                      <div class="scores-col ${scoreClass}">
+                        <div>${escapeHtml(m.homeScore)}</div>
+                        <div>${escapeHtml(m.awayScore)}</div>
+                      </div>
+                      <button
+                        class="star-btn ${isFav ? "fav" : ""}"
+                        type="button"
+                        data-fav-id="${escapeHtml(m.id)}"
+                        aria-label="Favorite match"
+                      >${isFav ? "★" : "☆"}</button>
+                    </div>
+                    ${renderPredictionBar(m)}
+                  </article>
+                `;
+              })
+              .join("")}
+          </section>
+        `;
+      });
+
+      matchesContent.innerHTML = html;
+    }
+
+    async function loadMatches() {
+      try {
+        feedMeta.textContent = "Updating...";
+        const res = await fetch("/api/matches/live");
+        const data = await res.json();
+        allMatches = Array.isArray(data.matches) ? data.matches.map(normalizeMatch) : [];
+        const liveNum = allMatches.filter((m) => m.isLive).length;
+        const todayNum = allMatches.filter((m) => m.isToday).length;
+        feedMeta.textContent =
+          liveNum > 0
+            ? `${liveNum} Live • ${todayNum} Today`
+            : `${todayNum} Today • ${allMatches.length} Soon`;
+        rebuildLeagueChips();
+        render();
+      } catch (err) {
+        feedMeta.textContent = "Offline";
+        matchesContent.innerHTML = `<div class="empty-box">Unable to load fixtures right now.</div>`;
+      }
+    }
+
+    filterBar.addEventListener("click", (e) => {
+      const target = e.target.closest("button");
+      if (!target) return;
+      if (target.id === "liveOnlyBtn") {
+        liveOnly = !liveOnly;
+        render();
+        return;
+      }
+      if (target.dataset.scope) {
+        selectedLeague = "ALL";
+        selectedScope = target.dataset.scope;
+        render();
+        return;
+      }
+      if (target.dataset.league) {
+        selectedLeague =
+          selectedLeague === target.dataset.league ? "ALL" : target.dataset.league;
+        render();
+      }
+    });
+
+    matchesContent.addEventListener("click", (e) => {
+      const star = e.target.closest("[data-fav-id]");
+      if (star) {
+        const id = star.dataset.favId;
+        if (favorites.has(id)) {
+          favorites.delete(id);
+        } else {
+          favorites.add(id);
+        }
+        saveFavorites();
+        render();
+        return;
+      }
+
+      const predBtn = e.target.closest("[data-pred-match]");
+      if (predBtn) {
+        const matchId = predBtn.dataset.predMatch;
+        const pick = predBtn.dataset.predPick;
+        const matchObj = allMatches.find((item) => item.id === matchId);
+        if (!matchObj || isKickoffLocked(matchObj)) {
+          render();
+          return;
+        }
+
+        if (predictions[matchId] === pick) {
+          delete predictions[matchId];
+        } else {
+          predictions[matchId] = pick;
+        }
+        savePredictions();
+        render();
+      }
+    });
+
+    searchInput.addEventListener("input", render);
+    clearSearchBtn.addEventListener("click", () => {
+      searchInput.value = "";
+      render();
+      searchInput.focus();
+    });
+    refreshBtn.addEventListener("click", loadMatches);
+
+    loadMatches();
+    setInterval(loadMatches, 60000);
+    setInterval(() => {
+      if (allMatches.length > 0) render();
+    }, 30000);
+  </script>
+</body>
+</html>
