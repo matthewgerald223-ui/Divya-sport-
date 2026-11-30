@@ -334,12 +334,12 @@
     .hero-banner::after {
       content: "DIVYA SPORT";
       position: absolute;
-      right: -12px;
-      bottom: -18px;
-      font-size: clamp(2.2rem, 5vw, 4rem);
+      right: 12px;
+      bottom: 14px;
+      font-size: clamp(1.4rem, 3.4vw, 2.5rem);
       font-weight: 900;
       letter-spacing: 0.08em;
-      color: rgba(250, 204, 21, 0.07);
+      color: rgba(250, 204, 21, 0.08);
       pointer-events: none;
     }
 
@@ -1072,7 +1072,10 @@
       <section class="mid-grid" id="sec-leagues">
         <div class="card">
           <div class="panel-head">
-            <div class="panel-title" id="standingsTitle">Premier League</div>
+            <div class="panel-title">
+              <span class="crest-dot" id="leagueBadge">PL</span>
+              <span id="standingsTitle">Premier League</span>
+            </div>
             <button class="link-btn" id="cycleLeagueTableBtn" type="button">See Table &rarr;</button>
           </div>
           <div class="table-wrap">
@@ -1272,11 +1275,11 @@
     ];
 
     const TABLE_CODES = [
-      { code: "PL", name: "Premier League" },
-      { code: "PD", name: "La Liga" },
-      { code: "SA", name: "Serie A" },
-      { code: "BL1", name: "Bundesliga" },
-      { code: "FL1", name: "Ligue 1" }
+      { code: "PL", badge: "PL", name: "Premier League" },
+      { code: "PD", badge: "LL", name: "La Liga" },
+      { code: "SA", badge: "SA", name: "Serie A" },
+      { code: "BL1", badge: "BL", name: "Bundesliga" },
+      { code: "FL1", badge: "L1", name: "Ligue 1" }
     ];
 
     let allMatches = [];
@@ -1373,14 +1376,26 @@
 
     function renderLiveNow() {
       const q = document.getElementById("searchInput").value.trim().toLowerCase();
-      const livePool = allMatches.filter(function (m) {
+      const leagueLive = allMatches.filter(function (m) {
         if (!m.isLive) return false;
         if (selectedLeague !== "ALL" && m.competition !== selectedLeague) return false;
         if (q && !(m.homeTeam + " " + m.awayTeam + " " + m.competition).toLowerCase().includes(q)) return false;
         return true;
       });
 
-      const listSource = livePool.length > 0 ? livePool.slice(0, 3) : allMatches.slice(0, 3);
+      const leagueAny = allMatches.filter(function (m) {
+        if (selectedLeague !== "ALL" && m.competition !== selectedLeague) return false;
+        if (q && !(m.homeTeam + " " + m.awayTeam + " " + m.competition).toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const listSource =
+        leagueLive.length > 0
+          ? leagueLive.slice(0, 3)
+          : leagueAny.length > 0
+            ? leagueAny.slice(0, 3)
+            : allMatches.slice(0, 3);
+
       const container = document.getElementById("liveNowList");
       if (listSource.length === 0) {
         container.innerHTML = '<div class="live-item"><div>No active matches right now.</div></div>';
@@ -1417,11 +1432,13 @@
       selectedLeague = "ALL";
       onlyLiveView = false;
       onlyFavView = false;
+      tableIndex = 0;
       document.querySelectorAll(".league-pill").forEach(function (p) {
         p.classList.toggle("active", p.dataset.league === "ALL");
       });
       renderLiveNow();
       renderUpcomingMatches();
+      loadStandings();
     }
 
     function renderUpcomingMatches() {
@@ -1522,10 +1539,12 @@
     }
 
     function paintStandingsRows(rows) {
+      const current = TABLE_CODES[tableIndex % TABLE_CODES.length];
+      const fallback = FALLBACK_STANDINGS[current.name] || FALLBACK_STANDINGS["Premier League"];
       const safeRows =
         Array.isArray(rows) && rows.length > 0
           ? rows.slice(0, 5)
-          : FALLBACK_STANDINGS["Premier League"];
+          : fallback;
       document.getElementById("standingsBody").innerHTML = safeRows
         .map(function (r) {
           return (
@@ -1541,9 +1560,20 @@
         .join("");
     }
 
+    function syncTableToLeagueName(leagueName) {
+      const idx = TABLE_CODES.findIndex(function (item) {
+        return item.name === leagueName;
+      });
+      if (idx !== -1) {
+        tableIndex = idx;
+        loadStandings();
+      }
+    }
+
     async function loadStandings() {
       const current = TABLE_CODES[tableIndex % TABLE_CODES.length];
       document.getElementById("standingsTitle").textContent = current.name;
+      document.getElementById("leagueBadge").textContent = current.badge;
       const fallback = FALLBACK_STANDINGS[current.name] || FALLBACK_STANDINGS["Premier League"];
 
       try {
@@ -1624,6 +1654,9 @@
       pill.classList.add("active");
       renderLiveNow();
       renderUpcomingMatches();
+      if (selectedLeague !== "ALL") {
+        syncTableToLeagueName(selectedLeague);
+      }
     });
 
     document.getElementById("searchInput").addEventListener("input", function () {
