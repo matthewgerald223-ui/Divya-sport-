@@ -13,6 +13,15 @@ let matchesCache = {
   data: null
 };
 
+function pickFirst(...values) {
+  for (const val of values) {
+    if (val !== undefined && val !== null && val !== "") {
+      return val;
+    }
+  }
+  return null;
+}
+
 const SAMPLE_MATCHES = [
   {
     id: "sample-mci-ars",
@@ -52,7 +61,7 @@ function formatStatusLabel(status) {
     case "CANCELLED":
       return "CANCELLED";
     default:
-      return status || "SCHEDULED";
+      return pickFirst(status, "SCHEDULED");
   }
 }
 
@@ -61,29 +70,51 @@ function mapMatch(match, todayIso) {
     match.status
   );
   const homeScore = isLiveOrFinished
-    ? (match.score?.fullTime?.home ?? match.score?.halfTime?.home ?? 0)
+    ? pickFirst(
+        match.score && match.score.fullTime && match.score.fullTime.home,
+        match.score && match.score.halfTime && match.score.halfTime.home,
+        0
+      )
     : null;
   const awayScore = isLiveOrFinished
-    ? (match.score?.fullTime?.away ?? match.score?.halfTime?.away ?? 0)
+    ? pickFirst(
+        match.score && match.score.fullTime && match.score.fullTime.away,
+        match.score && match.score.halfTime && match.score.halfTime.away,
+        0
+      )
     : null;
 
-  const kickoff = match.utcDate || null;
+  const kickoff = pickFirst(match.utcDate, null);
   const matchDay = kickoff ? String(kickoff).slice(0, 10) : todayIso;
   const isToday = matchDay === todayIso;
 
   return {
     id: match.id,
-    competition: match.competition?.name || "Football",
-    competitionCode: match.competition?.code || "",
+    competition: pickFirst(
+      match.competition && match.competition.name,
+      "Football"
+    ),
+    competitionCode: pickFirst(
+      match.competition && match.competition.code,
+      ""
+    ),
     status: formatStatusLabel(match.status),
-    rawStatus: match.status || "SCHEDULED",
+    rawStatus: pickFirst(match.status, "SCHEDULED"),
     minute:
       match.status === "IN_PLAY" && match.minute ? `${match.minute}'` : "",
     kickoff,
     matchDay,
     isToday,
-    homeTeam: match.homeTeam?.shortName || match.homeTeam?.name || "Home Team",
-    awayTeam: match.awayTeam?.shortName || match.awayTeam?.name || "Away Team",
+    homeTeam: pickFirst(
+      match.homeTeam && match.homeTeam.shortName,
+      match.homeTeam && match.homeTeam.name,
+      "Home Team"
+    ),
+    awayTeam: pickFirst(
+      match.awayTeam && match.awayTeam.shortName,
+      match.awayTeam && match.awayTeam.name,
+      "Away Team"
+    ),
     homeScore,
     awayScore,
     events: []
@@ -159,10 +190,9 @@ app.get("/api/matches/live", async (req, res) => {
   const now = Date.now();
 
   if (matchesCache.data && now - matchesCache.updatedAt < CACHE_TTL_MS) {
-    return res.json({
-      ...matchesCache.data,
-      cached: true
-    });
+    return res.json(
+      Object.assign({}, matchesCache.data, { cached: true })
+    );
   }
 
   if (!FOOTBALL_DATA_TOKEN) {
@@ -207,11 +237,12 @@ app.get("/api/matches/live", async (req, res) => {
     console.error("Error fetching from football-data.org:", err.message);
 
     if (matchesCache.data) {
-      return res.json({
-        ...matchesCache.data,
-        cached: true,
-        staleWarning: err.message
-      });
+      return res.json(
+        Object.assign({}, matchesCache.data, {
+          cached: true,
+          staleWarning: err.message
+        })
+      );
     }
 
     return res.json({
