@@ -15,7 +15,6 @@
       --muted: #8e8e98;
       --accent: #ff6b00;
       --live: #22c55e;
-      --live-bg: rgba(34, 197, 94, 0.14);
       --star: #facc15;
     }
 
@@ -38,7 +37,6 @@
       margin: 0 auto;
     }
 
-    /* Top Header */
     .header {
       position: sticky;
       top: 0;
@@ -101,7 +99,6 @@
       font-size: 0.95rem;
     }
 
-    /* Search Drawer */
     .search-wrap {
       margin-top: 10px;
       position: relative;
@@ -144,7 +141,6 @@
       display: block;
     }
 
-    /* Filter Bar (LIVE + Today + Leagues) */
     .filter-bar {
       display: flex;
       align-items: center;
@@ -184,7 +180,6 @@
       border-color: var(--live);
     }
 
-    /* League Group Section */
     .content {
       padding: 10px 12px;
       display: flex;
@@ -212,14 +207,14 @@
     }
 
     .league-badge {
-      width: 24px;
+      width: 26px;
       height: 24px;
       border-radius: 6px;
       background: var(--row);
       border: 1px solid var(--border);
       display: grid;
       place-items: center;
-      font-size: 0.7rem;
+      font-size: 0.68rem;
       font-weight: 800;
       color: var(--accent);
     }
@@ -240,13 +235,12 @@
       font-size: 0.9rem;
     }
 
-    /* Compact Match Row (LiveScore Style) */
     .match-row {
       background: var(--row);
       border-radius: 10px;
       padding: 10px 12px;
       display: grid;
-      grid-template-columns: 54px 1fr auto 32px;
+      grid-template-columns: 64px 1fr auto 32px;
       align-items: center;
       gap: 10px;
       transition: background 0.15s ease;
@@ -257,7 +251,7 @@
     }
 
     .time-col {
-      font-size: 0.78rem;
+      font-size: 0.74rem;
       font-weight: 700;
       color: var(--muted);
       text-align: center;
@@ -268,6 +262,13 @@
 
     .time-col.is-live {
       color: var(--live);
+    }
+
+    .date-sub {
+      font-size: 0.66rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-top: 2px;
     }
 
     .teams-col {
@@ -386,16 +387,25 @@
 
     <nav class="filter-bar" id="filterBar">
       <button class="chip live-chip" id="liveOnlyBtn" type="button">LIVE</button>
-      <button class="chip active" data-league="ALL" type="button">Today</button>
-      <button class="chip" data-league="FAV" type="button">★ Favorites</button>
+      <button class="chip active" data-scope="TODAY" type="button">Today</button>
+      <button class="chip" data-scope="UPCOMING" type="button">Next Days</button>
+      <button class="chip" data-scope="FAV" type="button">★ Favorites</button>
     </nav>
 
     <main class="content" id="matchesContent">
-      <div class="empty-box">Loading today's matches...</div>
+      <div class="empty-box">Loading matches...</div>
     </main>
   </div>
 
   <script>
+    const LEAGUE_LABELS = {
+      "Primera Division": "LaLiga",
+      "Primeira Liga": "Liga Portugal",
+      "Championship": "EFL Championship",
+      "UEFA Champions League": "Champions League",
+      "Campeonato Brasileiro Série A": "Brasileirão"
+    };
+
     const feedMeta = document.getElementById("feedMeta");
     const refreshBtn = document.getElementById("refreshBtn");
     const searchInput = document.getElementById("searchInput");
@@ -405,12 +415,17 @@
     const matchesContent = document.getElementById("matchesContent");
 
     let allMatches = [];
+    let selectedScope = "TODAY";
     let selectedLeague = "ALL";
     let liveOnly = false;
     let favorites = new Set(JSON.parse(localStorage.getItem("divya_favs") || "[]"));
 
     function saveFavorites() {
       localStorage.setItem("divya_favs", JSON.stringify([...favorites]));
+    }
+
+    function cleanLeagueName(rawName) {
+      return LEAGUE_LABELS[rawName] || rawName || "Football";
     }
 
     function formatKickoff(utcDate) {
@@ -420,11 +435,19 @@
       return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
     }
 
+    function formatShortDay(utcDate) {
+      if (!utcDate) return "";
+      const d = new Date(utcDate);
+      if (Number.isNaN(d.getTime())) return "";
+      return d.toLocaleDateString([], { month: "short", day: "numeric" });
+    }
+
     function normalizeMatch(m, idx) {
       const id = String(m.id ?? `${m.homeTeam}-${m.awayTeam}-${idx}`);
       const rawStatus = m.rawStatus || m.status || "SCHEDULED";
       const isLive = ["IN_PLAY", "PAUSED", "LIVE", "HT"].includes(rawStatus);
       const isFinished = ["FINISHED", "FT"].includes(rawStatus);
+      const isToday = m.isToday !== false;
 
       let timeDisplay = formatKickoff(m.kickoff);
       if (rawStatus === "PAUSED" || m.status === "HT") {
@@ -435,6 +458,9 @@
         timeDisplay = "FT";
       }
 
+      const rawCompetition = m.competition || "Football";
+      const displayCompetition = cleanLeagueName(rawCompetition);
+
       const homeScore =
         m.homeScore !== null && m.homeScore !== undefined ? String(m.homeScore) : "-";
       const awayScore =
@@ -442,20 +468,23 @@
 
       return {
         id,
-        competition: m.competition || "Football",
-        competitionCode: m.competitionCode || (m.competition || "FB").slice(0, 3).toUpperCase(),
+        rawCompetition,
+        competition: displayCompetition,
+        competitionCode: m.competitionCode || displayCompetition.slice(0, 3).toUpperCase(),
         homeTeam: m.homeTeam || "Home",
         awayTeam: m.awayTeam || "Away",
         homeScore,
         awayScore,
         isLive,
         isFinished,
+        isToday,
+        dayLabel: !isToday ? formatShortDay(m.kickoff) : "",
         timeDisplay
       };
     }
 
     function rebuildLeagueChips() {
-      const existingDynamic = filterBar.querySelectorAll("[data-dynamic='1']");
+      const existingDynamic = filterBar.querySelectorAll("[data-league]");
       existingDynamic.forEach((el) => el.remove());
 
       const leagues = [...new Set(allMatches.map((m) => m.competition))];
@@ -464,7 +493,6 @@
         btn.type = "button";
         btn.className = "chip" + (selectedLeague === league ? " active" : "");
         btn.dataset.league = league;
-        btn.dataset.dynamic = "1";
         btn.textContent = league;
         filterBar.appendChild(btn);
       });
@@ -472,6 +500,12 @@
 
     function updateFilterChipStates() {
       liveOnlyBtn.classList.toggle("active", liveOnly);
+      filterBar.querySelectorAll("[data-scope]").forEach((btn) => {
+        btn.classList.toggle(
+          "active",
+          selectedLeague === "ALL" && btn.dataset.scope === selectedScope
+        );
+      });
       filterBar.querySelectorAll("[data-league]").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.league === selectedLeague);
       });
@@ -492,16 +526,18 @@
 
       const filtered = allMatches.filter((m) => {
         if (liveOnly && !m.isLive) return false;
-        if (selectedLeague === "FAV" && !favorites.has(m.id)) return false;
-        if (
-          selectedLeague !== "ALL" &&
-          selectedLeague !== "FAV" &&
-          m.competition !== selectedLeague
-        ) {
-          return false;
+
+        if (selectedLeague !== "ALL") {
+          if (m.competition !== selectedLeague) return false;
+        } else if (selectedScope === "TODAY") {
+          if (!m.isToday) return false;
+        } else if (selectedScope === "FAV") {
+          if (!favorites.has(m.id)) return false;
         }
+
         if (q) {
-          const hay = `${m.homeTeam} ${m.awayTeam} ${m.competition} ${m.timeDisplay}`.toLowerCase();
+          const hay =
+            `${m.homeTeam} ${m.awayTeam} ${m.competition} ${m.rawCompetition} ${m.timeDisplay}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -511,19 +547,19 @@
         matchesContent.innerHTML = `
           <div class="empty-box">
             <div>No matches match your current filter.</div>
-            <button class="reset-btn" id="resetAllBtn" type="button">Show All Matches</button>
+            <button class="reset-btn" id="resetAllBtn" type="button">Show Next Days</button>
           </div>
         `;
         document.getElementById("resetAllBtn").addEventListener("click", () => {
           searchInput.value = "";
           selectedLeague = "ALL";
+          selectedScope = "UPCOMING";
           liveOnly = false;
           render();
         });
         return;
       }
 
-      // Group matches by competition (LiveScore style)
       const groups = new Map();
       filtered.forEach((m) => {
         if (!groups.has(m.competition)) {
@@ -560,7 +596,8 @@
                 return `
                   <div class="match-row">
                     <div class="time-col ${m.isLive ? "is-live" : ""}">
-                      ${escapeHtml(m.timeDisplay)}
+                      <div>${escapeHtml(m.timeDisplay)}</div>
+                      ${m.dayLabel ? `<div class="date-sub">${escapeHtml(m.dayLabel)}</div>` : ""}
                     </div>
                     <div class="teams-col">
                       <div class="team-line">
@@ -600,7 +637,11 @@
         const data = await res.json();
         allMatches = Array.isArray(data.matches) ? data.matches.map(normalizeMatch) : [];
         const liveNum = allMatches.filter((m) => m.isLive).length;
-        feedMeta.textContent = liveNum > 0 ? `${liveNum} Live • ${allMatches.length} Total` : `${allMatches.length} Today`;
+        const todayNum = allMatches.filter((m) => m.isToday).length;
+        feedMeta.textContent =
+          liveNum > 0
+            ? `${liveNum} Live • ${todayNum} Today`
+            : `${todayNum} Today • ${allMatches.length} Soon`;
         rebuildLeagueChips();
         render();
       } catch (err) {
@@ -617,8 +658,15 @@
         render();
         return;
       }
+      if (target.dataset.scope) {
+        selectedLeague = "ALL";
+        selectedScope = target.dataset.scope;
+        render();
+        return;
+      }
       if (target.dataset.league) {
-        selectedLeague = target.dataset.league;
+        selectedLeague =
+          selectedLeague === target.dataset.league ? "ALL" : target.dataset.league;
         render();
       }
     });
