@@ -310,8 +310,9 @@
 
     .hero-grid {
       display: grid;
-      grid-template-columns: 1.55fr 1fr;
+      grid-template-columns: 1.45fr 1.1fr;
       gap: 12px;
+      align-items: stretch;
     }
 
     .hero-banner {
@@ -327,7 +328,7 @@
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      min-height: 205px;
+      min-height: 215px;
       overflow: hidden;
     }
 
@@ -408,6 +409,46 @@
       gap: 8px;
     }
 
+    .live-scroll-area {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 290px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .live-scroll-area.expanded {
+      max-height: 520px;
+    }
+
+    .league-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .league-group-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 3px 6px;
+      border-radius: 7px;
+      background: rgba(250, 204, 21, 0.08);
+      border-left: 3px solid var(--gold);
+      font-size: 0.71rem;
+      font-weight: 800;
+      color: var(--gold);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .league-group-count {
+      color: var(--muted);
+      font-size: 0.67rem;
+      font-weight: 700;
+    }
+
     .panel-head {
       display: flex;
       align-items: center;
@@ -447,8 +488,8 @@
     .live-item {
       background: var(--panel-2);
       border: 1px solid var(--border);
-      border-radius: 11px;
-      padding: 8px 10px;
+      border-radius: 10px;
+      padding: 7px 9px;
       display: grid;
       grid-template-columns: 1fr auto auto;
       align-items: center;
@@ -458,13 +499,14 @@
 
     .live-item:hover {
       background: var(--panel-hover);
+      border-color: rgba(250, 204, 21, 0.35);
     }
 
     .team-row {
       display: flex;
       align-items: center;
       gap: 7px;
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       font-weight: 700;
     }
 
@@ -485,7 +527,7 @@
     .live-teams {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 3px;
     }
 
     .live-score-box {
@@ -494,12 +536,12 @@
     }
 
     .live-score-num {
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       font-weight: 900;
     }
 
     .live-min {
-      font-size: 0.7rem;
+      font-size: 0.68rem;
       font-weight: 800;
       color: var(--live);
     }
@@ -1052,11 +1094,11 @@
           <div class="panel-head">
             <div class="panel-title">
               <span class="live-dot"></span>
-              <span>Live Now</span>
+              <span id="livePanelTitle">Live Now</span>
             </div>
-            <button class="link-btn" id="seeAllLiveBtn" type="button">See All &rarr;</button>
+            <button class="link-btn" id="seeAllLiveBtn" type="button">Expand &rarr;</button>
           </div>
-          <div id="liveNowList" style="display:flex; flex-direction:column; gap:7px;"></div>
+          <div class="live-scroll-area" id="liveNowList"></div>
         </div>
       </section>
 
@@ -1286,6 +1328,7 @@
     let selectedLeague = "ALL";
     let onlyLiveView = false;
     let onlyFavView = false;
+    let liveExpanded = false;
     let tableIndex = 0;
     let playerIndex = 0;
     let favorites = new Set(JSON.parse(localStorage.getItem("divya_favs") || "[]"));
@@ -1307,7 +1350,7 @@
 
     function crestCode(teamName) {
       const clean = String(teamName || "FC").replace(/[^A-Za-z]/g, "").toUpperCase();
-      return (clean.slice(0, 2) || "FC");
+      return clean.slice(0, 2) || "FC";
     }
 
     function cleanLeague(name) {
@@ -1374,53 +1417,122 @@
       );
     }
 
+    function groupMatchesByLeague(matches) {
+      const map = new Map();
+      matches.forEach(function (m) {
+        const key = m.competition || "Football";
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(m);
+      });
+      return [...map.entries()];
+    }
+
     function renderLiveNow() {
       const q = document.getElementById("searchInput").value.trim().toLowerCase();
-      const leagueLive = allMatches.filter(function (m) {
+      const filteredLive = allMatches.filter(function (m) {
         if (!m.isLive) return false;
         if (selectedLeague !== "ALL" && m.competition !== selectedLeague) return false;
         if (q && !(m.homeTeam + " " + m.awayTeam + " " + m.competition).toLowerCase().includes(q)) return false;
         return true;
       });
 
-      const leagueAny = allMatches.filter(function (m) {
+      const container = document.getElementById("liveNowList");
+      const titleEl = document.getElementById("livePanelTitle");
+
+      if (filteredLive.length > 0) {
+        titleEl.textContent = "Live Now (" + String(filteredLive.length) + ")";
+        const groups = groupMatchesByLeague(filteredLive);
+        container.innerHTML = groups
+          .map(function (entry) {
+            const leagueName = entry[0];
+            const items = entry[1];
+            const rowsHtml = items
+              .map(function (m) {
+                const rightSide = m.hasScores
+                  ? '<div class="live-score-box">' +
+                      '<div class="live-score-num">' + escapeHtml(m.homeScore) + " - " + escapeHtml(m.awayScore) + '</div>' +
+                      '<div class="live-min">' + escapeHtml(m.statusText) + '</div>' +
+                    '</div>'
+                  : '<div class="live-score-box">' +
+                      '<div class="live-min">' + escapeHtml(m.statusText) + '</div>' +
+                    '</div>';
+
+                return (
+                  '<div class="live-item" data-open-match="' + escapeHtml(m.id) + '">' +
+                    '<div class="live-teams">' +
+                      '<div class="team-row"><span class="crest-dot">' + escapeHtml(crestCode(m.homeTeam)) + '</span><span>' + escapeHtml(m.homeTeam) + '</span></div>' +
+                      '<div class="team-row"><span class="crest-dot">' + escapeHtml(crestCode(m.awayTeam)) + '</span><span>' + escapeHtml(m.awayTeam) + '</span></div>' +
+                    '</div>' +
+                    rightSide +
+                    '<div style="color:var(--muted); font-weight:800;">&#8942;</div>' +
+                  '</div>'
+                );
+              })
+              .join("");
+
+            return (
+              '<div class="league-group">' +
+                '<div class="league-group-header">' +
+                  '<span>' + escapeHtml(leagueName) + '</span>' +
+                  '<span class="league-group-count">' + String(items.length) + (items.length === 1 ? " match" : " matches") + '</span>' +
+                '</div>' +
+                rowsHtml +
+              '</div>'
+            );
+          })
+          .join("");
+        return;
+      }
+
+      titleEl.textContent = "Today's Matches";
+      const fallbackPool = allMatches.filter(function (m) {
         if (selectedLeague !== "ALL" && m.competition !== selectedLeague) return false;
         if (q && !(m.homeTeam + " " + m.awayTeam + " " + m.competition).toLowerCase().includes(q)) return false;
         return true;
       });
+      const shown = fallbackPool.length > 0 ? fallbackPool : allMatches;
 
-      const listSource =
-        leagueLive.length > 0
-          ? leagueLive.slice(0, 3)
-          : leagueAny.length > 0
-            ? leagueAny.slice(0, 3)
-            : allMatches.slice(0, 3);
-
-      const container = document.getElementById("liveNowList");
-      if (listSource.length === 0) {
+      if (shown.length === 0) {
         container.innerHTML = '<div class="live-item"><div>No active matches right now.</div></div>';
         return;
       }
 
-      container.innerHTML = listSource
-        .map(function (m) {
-          const rightSide = m.hasScores
-            ? '<div class="live-score-box">' +
-                '<div class="live-score-num">' + escapeHtml(m.homeScore) + " - " + escapeHtml(m.awayScore) + '</div>' +
-                '<div class="live-min">' + escapeHtml(m.statusText) + '</div>' +
-              '</div>'
-            : '<div class="live-score-box">' +
-                '<div class="live-min">' + escapeHtml(m.statusText) + '</div>' +
-              '</div>';
+      const groups = groupMatchesByLeague(shown);
+      container.innerHTML = groups
+        .map(function (entry) {
+          const leagueName = entry[0];
+          const items = entry[1];
+          const rowsHtml = items
+            .map(function (m) {
+              const rightSide = m.hasScores
+                ? '<div class="live-score-box">' +
+                    '<div class="live-score-num">' + escapeHtml(m.homeScore) + " - " + escapeHtml(m.awayScore) + '</div>' +
+                    '<div class="live-min">' + escapeHtml(m.statusText) + '</div>' +
+                  '</div>'
+                : '<div class="live-score-box">' +
+                    '<div class="live-min">' + escapeHtml(m.statusText) + '</div>' +
+                  '</div>';
+
+              return (
+                '<div class="live-item" data-open-match="' + escapeHtml(m.id) + '">' +
+                  '<div class="live-teams">' +
+                    '<div class="team-row"><span class="crest-dot">' + escapeHtml(crestCode(m.homeTeam)) + '</span><span>' + escapeHtml(m.homeTeam) + '</span></div>' +
+                    '<div class="team-row"><span class="crest-dot">' + escapeHtml(crestCode(m.awayTeam)) + '</span><span>' + escapeHtml(m.awayTeam) + '</span></div>' +
+                  '</div>' +
+                  rightSide +
+                  '<div style="color:var(--muted); font-weight:800;">&#8942;</div>' +
+                '</div>'
+              );
+            })
+            .join("");
 
           return (
-            '<div class="live-item" data-open-match="' + escapeHtml(m.id) + '">' +
-              '<div class="live-teams">' +
-                '<div class="team-row"><span class="crest-dot">' + escapeHtml(crestCode(m.homeTeam)) + '</span><span>' + escapeHtml(m.homeTeam) + '</span></div>' +
-                '<div class="team-row"><span class="crest-dot">' + escapeHtml(crestCode(m.awayTeam)) + '</span><span>' + escapeHtml(m.awayTeam) + '</span></div>' +
+            '<div class="league-group">' +
+              '<div class="league-group-header">' +
+                '<span>' + escapeHtml(leagueName) + '</span>' +
+                '<span class="league-group-count">' + String(items.length) + '</span>' +
               '</div>' +
-              rightSide +
-              '<div style="color:var(--muted); font-weight:800;">&#8942;</div>' +
+              rowsHtml +
             '</div>'
           );
         })
@@ -1443,13 +1555,19 @@
 
     function renderUpcomingMatches() {
       const q = document.getElementById("searchInput").value.trim().toLowerCase();
-      const filtered = allMatches.filter(function (m) {
+      let note = "";
+      let filtered = allMatches.filter(function (m) {
         if (onlyLiveView && !m.isLive) return false;
         if (onlyFavView && !favorites.has(m.id)) return false;
         if (selectedLeague !== "ALL" && m.competition !== selectedLeague) return false;
         if (q && !(m.homeTeam + " " + m.awayTeam + " " + m.competition).toLowerCase().includes(q)) return false;
         return true;
       });
+
+      if (filtered.length === 0 && !onlyFavView && !q && selectedLeague !== "ALL") {
+        note = "No " + selectedLeague + " matches in this window—showing top matches";
+        filtered = allMatches;
+      }
 
       const box = document.getElementById("upcomingMatchesList");
       if (filtered.length === 0) {
@@ -1462,34 +1580,40 @@
         return;
       }
 
-      box.innerHTML = filtered
-        .slice(0, 4)
-        .map(function (m) {
-          const currentPick = predictions[m.id] || "";
-          const isFav = favorites.has(m.id);
-          const pickChips = ["HOME", "DRAW", "AWAY"]
-            .map(function (code) {
-              const lbl = code === "HOME" ? "1 - Home" : code === "DRAW" ? "X - Draw" : "2 - Away";
-              const activeCls = currentPick === code ? " active" : "";
-              return '<button type="button" class="pick-chip' + activeCls + '" data-pick-match="' + escapeHtml(m.id) + '" data-pick-code="' + code + '">' + lbl + '</button>';
-            })
-            .join("");
+      const noteHtml = note
+        ? '<div style="font-size:0.69rem; color:var(--gold); font-weight:700; padding:2px 4px;">' + escapeHtml(note) + "</div>"
+        : "";
 
-          return (
-            '<div class="fixture-item">' +
-              '<div class="fixture-top">' +
-                '<span>' + escapeHtml(m.competition) + " | " + escapeHtml(m.statusText) + '</span>' +
-                '<button type="button" data-fav-match="' + escapeHtml(m.id) + '" style="background:none; border:none; color:' + (isFav ? "var(--gold)" : "var(--muted)") + '; cursor:pointer; font-size:0.78rem; font-weight:700;">' + (isFav ? "Saved" : "Save") + '</button>' +
-              '</div>' +
-              '<div class="fixture-teams">' +
-                '<span>' + escapeHtml(m.homeTeam) + ' <strong>VS</strong> ' + escapeHtml(m.awayTeam) + '</span>' +
-                '<button class="view-match-btn" type="button" data-open-match="' + escapeHtml(m.id) + '">View Match &rarr;</button>' +
-              '</div>' +
-              '<div class="picks-row">' + pickChips + '</div>' +
-            '</div>'
-          );
-        })
-        .join("");
+      box.innerHTML =
+        noteHtml +
+        filtered
+          .slice(0, 8)
+          .map(function (m) {
+            const currentPick = predictions[m.id] || "";
+            const isFav = favorites.has(m.id);
+            const pickChips = ["HOME", "DRAW", "AWAY"]
+              .map(function (code) {
+                const lbl = code === "HOME" ? "1 - Home" : code === "DRAW" ? "X - Draw" : "2 - Away";
+                const activeCls = currentPick === code ? " active" : "";
+                return '<button type="button" class="pick-chip' + activeCls + '" data-pick-match="' + escapeHtml(m.id) + '" data-pick-code="' + code + '">' + lbl + '</button>';
+              })
+              .join("");
+
+            return (
+              '<div class="fixture-item">' +
+                '<div class="fixture-top">' +
+                  '<span>' + escapeHtml(m.competition) + " | " + escapeHtml(m.statusText) + '</span>' +
+                  '<button type="button" data-fav-match="' + escapeHtml(m.id) + '" style="background:none; border:none; color:' + (isFav ? "var(--gold)" : "var(--muted)") + '; cursor:pointer; font-size:0.78rem; font-weight:700;">' + (isFav ? "Saved" : "Save") + '</button>' +
+                '</div>' +
+                '<div class="fixture-teams">' +
+                  '<span>' + escapeHtml(m.homeTeam) + ' <strong>VS</strong> ' + escapeHtml(m.awayTeam) + '</span>' +
+                  '<button class="view-match-btn" type="button" data-open-match="' + escapeHtml(m.id) + '">View Match &rarr;</button>' +
+                '</div>' +
+                '<div class="picks-row">' + pickChips + '</div>' +
+              '</div>'
+            );
+          })
+          .join("");
     }
 
     function renderNews() {
@@ -1541,10 +1665,7 @@
     function paintStandingsRows(rows) {
       const current = TABLE_CODES[tableIndex % TABLE_CODES.length];
       const fallback = FALLBACK_STANDINGS[current.name] || FALLBACK_STANDINGS["Premier League"];
-      const safeRows =
-        Array.isArray(rows) && rows.length > 0
-          ? rows.slice(0, 5)
-          : fallback;
+      const safeRows = Array.isArray(rows) && rows.length > 0 ? rows.slice(0, 5) : fallback;
       document.getElementById("standingsBody").innerHTML = safeRows
         .map(function (r) {
           return (
@@ -1728,9 +1849,9 @@
     });
 
     document.getElementById("seeAllLiveBtn").addEventListener("click", function () {
-      onlyLiveView = !onlyLiveView;
-      renderUpcomingMatches();
-      document.getElementById("sec-matches").scrollIntoView({ behavior: "smooth" });
+      liveExpanded = !liveExpanded;
+      document.getElementById("liveNowList").classList.toggle("expanded", liveExpanded);
+      document.getElementById("seeAllLiveBtn").innerHTML = liveExpanded ? "Compact &rarr;" : "Expand &rarr;";
     });
 
     document.getElementById("toggleFavFilterBtn").addEventListener("click", function () {
@@ -1764,7 +1885,7 @@
     document.getElementById("notifBtn").addEventListener("click", function () {
       openModal(
         "Notifications (3)",
-        "<p>1. Live match feed synced with backend.</p>" +
+        "<p>1. Live match feed grouped by league.</p>" +
           "<p>2. Standings and league filters active.</p>" +
           "<p>3. Predictions auto-save locally in your browser.</p>"
       );
