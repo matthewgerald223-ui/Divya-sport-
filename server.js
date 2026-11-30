@@ -6,7 +6,7 @@ const PORT = process.env.PORT || 3000;
 const FOOTBALL_DATA_TOKEN =
   process.env.FOOTBALL_DATA_TOKEN || process.env.FOOTBALL_API_KEY || "";
 const CACHE_TTL_MS = Number(process.env.CACHE_SECONDS || 60) * 1000;
-const API_URL = "https://api.football-data.org/v4/matches";
+const BASE_API_URL = "https://api.football-data.org/v4/matches";
 
 let matchesCache = {
   updatedAt: 0,
@@ -17,21 +17,24 @@ const SAMPLE_MATCHES = [
   {
     id: "sample-mci-ars",
     competition: "Premier League",
+    competitionCode: "PL",
     status: "LIVE",
     rawStatus: "IN_PLAY",
     minute: "67'",
     kickoff: null,
+    matchDay: null,
+    isToday: true,
     homeTeam: "Manchester City",
     awayTeam: "Arsenal",
     homeScore: 2,
     awayScore: 1,
-    events: [
-      "19' E. Haaland (Manchester City) — Normal Goal",
-      "41' B. Saka (Arsenal) — Normal Goal",
-      "58' P. Foden (Manchester City) — Normal Goal"
-    ]
+    events: []
   }
 ];
+
+function toIsoDate(dateObj) {
+  return dateObj.toISOString().slice(0, 10);
+}
 
 function formatStatusLabel(status) {
   switch (status) {
@@ -53,7 +56,7 @@ function formatStatusLabel(status) {
   }
 }
 
-function mapMatch(match) {
+function mapMatch(match, todayIso) {
   const isLiveOrFinished = ["IN_PLAY", "PAUSED", "FINISHED"].includes(
     match.status
   );
@@ -64,6 +67,10 @@ function mapMatch(match) {
     ? (match.score?.fullTime?.away ?? match.score?.halfTime?.away ?? 0)
     : null;
 
+  const kickoff = match.utcDate || null;
+  const matchDay = kickoff ? String(kickoff).slice(0, 10) : todayIso;
+  const isToday = matchDay === todayIso;
+
   return {
     id: match.id,
     competition: match.competition?.name || "Football",
@@ -71,13 +78,48 @@ function mapMatch(match) {
     status: formatStatusLabel(match.status),
     rawStatus: match.status || "SCHEDULED",
     minute:
-      match.status === "IN_PLAY" && match.minute ? `${match.minute}'` : "",
-    kickoff: match.utcDate || null,
-    homeTeam: match.homeTeam?.shortName || match.homeTeam?.name || "Home Team",
-    awayTeam: match.awayTeam?.shortName || match.awayTeam?.name || "Away Team",
-    homeScore,
-    awayScore,
-    events: []
+      match.status === "IN_PLAY" && match.minute ? `${match.minute}'` : "", kickoff, matchDay, isToday, homeTeam: match.homeTeam?.shortName \vert{}\vert{} match.homeTeam?.name \vert{}\vert{} "Home Team", awayTeam: match.awayTeam?.shortName \vert{}\vert{} match.awayTeam?.name \vert{}\vert{} "Away Team", homeScore, awayScore, events: [] }; }  async function fetchMatchesFromProvider(token) { const nowDate = new Date(); const todayIso = toIsoDate(nowDate); const endDate = new Date(nowDate.getTime() + 3 * 24 * 60 * 60 * 1000); const dateToIso = toIsoDate(endDate);  const rangedUrl = `${BASE_API_URL}?dateFrom=${todayIso}&dateTo=${dateToIso}`;
+
+  let response = await fetch(rangedUrl, {
+    method: "GET",
+    headers: {
+      "X-Auth-Token": token,
+      Accept: "application/json"
+    }
+  });
+
+  if (!response.ok && [400, 403, 422].includes(response.status)) {
+    response = await fetch(BASE_API_URL, {
+      method: "GET",
+      headers: {
+        "X-Auth-Token": token,
+        Accept: "application/json"
+      }
+    });
+  }
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(
+      `football-data.org HTTP ${response.status}:${errorText.slice(0, 140)}`
+    );
+  }
+
+  const json = await response.json();
+  const rawMatches = Array.isArray(json.matches) ? json.matches : [];
+  const mappedMatches = rawMatches.map((m) => mapMatch(m, todayIso));
+
+  const liveMatches = mappedMatches.filter((m) =>
+    ["IN_PLAY", "PAUSED"].includes(m.rawStatus)
+  );
+  const todayMatches = mappedMatches.filter((m) => m.isToday);
+
+  return {
+    todayIso,
+    liveCount: liveMatches.length,
+    todayCount: todayMatches.length,
+    totalCount: mappedMatches.length,
+    matches: mappedMatches
   };
 }
 
@@ -110,48 +152,31 @@ app.get("/api/matches/live", async (req, res) => {
       mode: "sample-fallback",
       provider: "sample-fallback",
       cached: false,
+      liveCount: 1,
+      todayCount: 1,
       count: SAMPLE_MATCHES.length,
       matches: SAMPLE_MATCHES
     });
   }
 
   try {
-    const response = await fetch(API_URL, {
-      method: "GET",
-      headers: {
-        "X-Auth-Token": FOOTBALL_DATA_TOKEN,
-        Accept: "application/json"
-      }
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `football-data.org HTTP ${response.status}: ${errorText.slice(0, 140)}`
-      );
-    }
-
-    const json = await response.json();
-    const rawMatches = Array.isArray(json.matches) ? json.matches : [];
-
-    const liveMatches = rawMatches.filter((m) =>
-      ["IN_PLAY", "PAUSED"].includes(m.status)
-    );
-    const activeList = liveMatches.length > 0 ? liveMatches : rawMatches;
-    const mappedMatches = activeList.map(mapMatch);
+    const result = await fetchMatchesFromProvider(FOOTBALL_DATA_TOKEN);
+    const hasMatches = result.matches.length > 0;
 
     const payload = {
       mode:
-        liveMatches.length > 0
+        result.liveCount > 0
           ? "football-data-live"
-          : rawMatches.length > 0
-            ? "football-data-today"
+          : hasMatches
+            ? "football-data-window"
             : "sample-fallback",
       provider: "football-data.org",
       cached: false,
-      liveCount: liveMatches.length,
-      count: mappedMatches.length > 0 ? mappedMatches.length : SAMPLE_MATCHES.length,
-      matches: mappedMatches.length > 0 ? mappedMatches : SAMPLE_MATCHES
+      today: result.todayIso,
+      liveCount: result.liveCount,
+      todayCount: result.todayCount,
+      count: hasMatches ? result.matches.length : SAMPLE_MATCHES.length,
+      matches: hasMatches ? result.matches : SAMPLE_MATCHES
     };
 
     matchesCache = {
@@ -176,6 +201,8 @@ app.get("/api/matches/live", async (req, res) => {
       provider: "football-data.org",
       cached: false,
       error: err.message,
+      liveCount: 1,
+      todayCount: 1,
       count: SAMPLE_MATCHES.length,
       matches: SAMPLE_MATCHES
     });
