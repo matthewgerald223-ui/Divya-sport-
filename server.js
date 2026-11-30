@@ -13,9 +13,10 @@ const API_BASE = (
 ).replace(/\/+$/, "");
 
 const CACHE_TTL_MS =
-  Number(process.env.CACHE_SECONDS || process.env.LIVE_POLL_SECONDS || 60) *
+  Number(process.env.CACHE_SECONDS || process.env.LIVE_POLL_SECONDS || 45) *
   1000;
 const STANDINGS_TTL_MS = 15 * 60 * 1000;
+const SCORERS_TTL_MS = 15 * 60 * 1000;
 
 let matchesCache = {
   updatedAt: 0,
@@ -23,6 +24,7 @@ let matchesCache = {
 };
 
 const standingsCache = new Map();
+const scorersCache = new Map();
 
 const SAMPLE_MATCHES = [
   {
@@ -31,10 +33,12 @@ const SAMPLE_MATCHES = [
     competitionCode: "PL",
     status: "LIVE",
     rawStatus: "IN_PLAY",
-    minute: "67'",
+    minute: "67' • 2H",
+    clockLabel: "67' • 2H",
     kickoff: null,
     matchDay: null,
     isToday: true,
+    isSample: true,
     homeTeam: "Manchester City",
     awayTeam: "Arsenal",
     homeScore: 2,
@@ -53,12 +57,16 @@ function formatStatusLabel(status) {
     case "LIVE":
     case "1H":
     case "2H":
+    case "ET":
+    case "P":
       return "LIVE";
     case "PAUSED":
     case "HT":
       return "HT";
     case "FINISHED":
     case "FT":
+    case "AET":
+    case "PEN":
       return "FT";
     case "TIMED":
     case "SCHEDULED":
@@ -77,24 +85,51 @@ function isApiSportsProvider() {
   return API_BASE.indexOf("api-sports.io") !== -1;
 }
 
+function resolveFootballDataScore(match, side) {
+  const score = match.score || {};
+  const current = score.current && score.current[side];
+  const regular = score.regularTime && score.regularTime[side];
+  const full = score.fullTime && score.fullTime[side];
+  const half = score.halfTime && score.halfTime[side];
+
+  if (match.status === "FINISHED") {
+    return full ?? regular ?? half ?? 0;
+  }
+  if (match.status === "IN_PLAY" || match.status === "PAUSED") {
+    return current ?? regular ?? half ?? full ?? 0;
+  }
+  return null;
+}
+
+function buildFootballDataClock(match) {
+  if (match.status === "FINISHED") return "FT";
+  if (match.status === "PAUSED") return "HT";
+  if (match.status === "IN_PLAY") {
+    const minNum = Number(match.minute);
+    if (!Number.isNaN(minNum) && minNum > 0) {
+      const halfTag = minNum <= 45 ? "1H" : "2H";
+      return String(minNum) + "' • " + halfTag;
+    }
+    return "LIVE • 1H";
+  }
+  return "";
+}
+
 function mapFootballDataMatch(match, todayIso) {
   const isLiveOrFinished = ["IN_PLAY", "PAUSED", "FINISHED"].includes(
     match.status
   );
   const homeScore = isLiveOrFinished
-    ? (match.score && match.score.fullTime && match.score.fullTime.home) ??
-      (match.score && match.score.halfTime && match.score.halfTime.home) ??
-      0
+    ? resolveFootballDataScore(match, "home")
     : null;
   const awayScore = isLiveOrFinished
-    ? (match.score && match.score.fullTime && match.score.fullTime.away) ??
-      (match.score && match.score.halfTime && match.score.halfTime.away) ??
-      0
+    ? resolveFootballDataScore(match, "away")
     : null;
 
   const kickoff = match.utcDate || null;
   const matchDay = kickoff ? String(kickoff).slice(0, 10) : todayIso;
   const isToday = matchDay === todayIso;
+  const clockLabel = buildFootballDataClock(match);
 
   return {
     id: match.id,
@@ -102,13 +137,12 @@ function mapFootballDataMatch(match, todayIso) {
     competitionCode: (match.competition && match.competition.code) || "",
     status: formatStatusLabel(match.status),
     rawStatus: match.status || "SCHEDULED",
-    minute:
-      match.status === "IN_PLAY" && match.minute
-        ? String(match.minute) + "'"
-        : "",
+    minute: clockLabel,
+    clockLabel: clockLabel,
     kickoff: kickoff,
     matchDay: matchDay,
     isToday: isToday,
+    isSample: false,
     homeTeam:
       (match.homeTeam && (match.homeTeam.shortName || match.homeTeam.name)) ||
       "Home Team",
@@ -126,7 +160,8 @@ function mapApiSportsFixture(item, todayIso) {
   const league = item.league || {};
   const teams = item.teams || {};
   const goals = item.goals || {};
-  const shortStatus = (fixture.status && fixture.status.short) || "NS";
+  const st = fixture.status || {};
+  const shortStatus = st.short || "NS";
 
   const isLive = ["1H", "2H", "HT", "ET", "P", "LIVE"].includes(shortStatus);
   const isFinished = ["FT", "AET", "PEN"].includes(shortStatus);
@@ -135,11 +170,19 @@ function mapApiSportsFixture(item, todayIso) {
   const kickoff = fixture.date || null;
   const matchDay = kickoff ? String(kickoff).slice(0, 10) : todayIso;
   const isToday = matchDay === todayIso;
-  const elapsed = fixture.status && fixture.status.elapsed;
+  const elapsed = st.elapsed;
 
-  let minuteText = "";
-  if (shortStatus === "1H" || shortStatus === "2H") {
-    minuteText = elapsed ? String(elapsed) + "'" : "LIVE";
+  let clockLabel = "";
+  if (isFinished) {
+    clockLabel = shortStatus === "FT" ? "FT" : shortStatus;
+  } else if (shortStatus === "HT") {
+    clockLabel = "HT";
+  } else if (shortStatus === "1H") {
+    clockLabel = elapsed ? String(elapsed) + "' • 1H" : "LIVE • 1H";
+  } else if (shortStatus === "2H") {
+    clockLabel = elapsed ? String(elapsed) + "' • 2H" : "LIVE • 2H";
+  } else if (isLive) {
+    clockLabel = elapsed ? String(elapsed) + "'" : "LIVE";
   }
 
   return {
@@ -154,10 +197,12 @@ function mapApiSportsFixture(item, todayIso) {
       : "FB",
     status: formatStatusLabel(shortStatus),
     rawStatus: shortStatus,
-    minute: minuteText,
+    minute: clockLabel,
+    clockLabel: clockLabel,
     kickoff: kickoff,
     matchDay: matchDay,
     isToday: isToday,
+    isSample: false,
     homeTeam: (teams.home && teams.home.name) || "Home Team",
     awayTeam: (teams.away && teams.away.name) || "Away Team",
     homeScore: showScore ? (goals.home ?? 0) : null,
@@ -169,6 +214,7 @@ function mapApiSportsFixture(item, todayIso) {
 async function fetchMatchesFromProvider(token) {
   const nowDate = new Date();
   const todayIso = toIsoDate(nowDate);
+  const yesterdayIso = toIsoDate(new Date(nowDate.getTime() - 24 * 60 * 60 * 1000));
   const endDate = new Date(nowDate.getTime() + 3 * 24 * 60 * 60 * 1000);
   const dateToIso = toIsoDate(endDate);
 
@@ -176,7 +222,7 @@ async function fetchMatchesFromProvider(token) {
     const url =
       API_BASE +
       "/fixtures?from=" +
-      encodeURIComponent(todayIso) +
+      encodeURIComponent(yesterdayIso) +
       "&to=" +
       encodeURIComponent(dateToIso);
     const response = await fetch(url, {
@@ -226,7 +272,7 @@ async function fetchMatchesFromProvider(token) {
   const rangedUrl =
     baseMatchesEndpoint +
     "?dateFrom=" +
-    encodeURIComponent(todayIso) +
+    encodeURIComponent(yesterdayIso) +
     "&dateTo=" +
     encodeURIComponent(dateToIso);
 
@@ -309,7 +355,7 @@ async function fetchStandingsFromProvider(code, token) {
         json.response[0].league.standings &&
         json.response[0].league.standings[0]) ||
       [];
-    return table.slice(0, 8).map(function (row) {
+    return table.slice(0, 10).map(function (row) {
       return {
         pos: row.rank,
         team: (row.team && row.team.name) || "Team",
@@ -341,7 +387,7 @@ async function fetchStandingsFromProvider(code, token) {
       return s.type === "TOTAL";
     }) || (json.standings && json.standings[0]);
   const table = (totalBlock && totalBlock.table) || [];
-  return table.slice(0, 8).map(function (row) {
+  return table.slice(0, 10).map(function (row) {
     return {
       pos: row.position,
       team: (row.team && (row.team.shortName || row.team.name)) || "Team",
@@ -351,6 +397,70 @@ async function fetchStandingsFromProvider(code, token) {
           ? "+" + String(row.goalDifference)
           : String(row.goalDifference ?? 0),
       pts: row.points ?? 0
+    };
+  });
+}
+
+async function fetchScorersFromProvider(code, token) {
+  const cleanCode = String(code || "PL").toUpperCase();
+  if (isApiSportsProvider()) {
+    const leagueMap = { PL: 39, PD: 140, SA: 135, BL1: 78, FL1: 61 };
+    const leagueId = leagueMap[cleanCode] || 39;
+    const season =
+      new Date().getMonth() >= 6
+        ? new Date().getFullYear()
+        : new Date().getFullYear() - 1;
+    const url =
+      API_BASE +
+      "/players/topscorers?league=" +
+      encodeURIComponent(String(leagueId)) +
+      "&season=" +
+      encodeURIComponent(String(season));
+    const res = await fetch(url, {
+      headers: { "x-apisports-key": token, Accept: "application/json" }
+    });
+    if (!res.ok) throw new Error("Scorers HTTP " + res.status);
+    const json = await res.json();
+    const list = Array.isArray(json.response) ? json.response : [];
+    return list.slice(0, 8).map(function (entry) {
+      const p = entry.player || {};
+      const st = (entry.statistics && entry.statistics[0]) || {};
+      return {
+        id: String(p.id || p.name),
+        name: p.name || "Player",
+        team: (st.team && st.team.name) || "Club",
+        pos: (st.games && st.games.position) || "FWD",
+        goals: (st.goals && st.goals.total) ?? 0,
+        assists: (st.goals && st.goals.assists) ?? 0,
+        apps: (st.games && st.games.appearences) ?? 0,
+        rating: st.games && st.games.rating ? Number(st.games.rating).toFixed(1) : "-"
+      };
+    });
+  }
+
+  const base = API_BASE.endsWith("/matches")
+    ? API_BASE.replace(/\/matches$/, "")
+    : API_BASE;
+  const url =
+    base + "/competitions/" + encodeURIComponent(cleanCode) + "/scorers";
+  const res = await fetch(url, {
+    headers: { "X-Auth-Token": token, Accept: "application/json" }
+  });
+  if (!res.ok) throw new Error("Scorers HTTP " + res.status);
+  const json = await res.json();
+  const scorers = Array.isArray(json.scorers) ? json.scorers : [];
+  return scorers.slice(0, 8).map(function (row) {
+    const p = row.player || {};
+    const t = row.team || {};
+    return {
+      id: String(p.id || p.name),
+      name: p.name || "Player",
+      team: t.shortName || t.name || "Club",
+      pos: p.section || "FWD",
+      goals: row.goals ?? 0,
+      assists: row.assists ?? 0,
+      apps: row.playedMatches ?? 0,
+      rating: "-"
     };
   });
 }
@@ -384,7 +494,7 @@ app.get("/api/standings", async function (req, res) {
   }
 
   if (!API_KEY) {
-    return res.json({ ok: false, code: code, table: [] });
+    return res.json({ ok: false, code: code, table: [], requiresToken: true });
   }
 
   try {
@@ -397,6 +507,48 @@ app.get("/api/standings", async function (req, res) {
       code: code,
       error: err.message,
       table: cached ? cached.table : []
+    });
+  }
+});
+
+app.get("/api/scorers", async function (req, res) {
+  const code = String(req.query.code || "PL").toUpperCase();
+  const now = Date.now();
+  const cached = scorersCache.get(code);
+
+  if (cached && now - cached.updatedAt < SCORERS_TTL_MS) {
+    return res.json({
+      ok: true,
+      code: code,
+      cached: true,
+      scorers: cached.scorers
+    });
+  }
+
+  if (!API_KEY) {
+    return res.json({
+      ok: false,
+      code: code,
+      scorers: [],
+      requiresToken: true
+    });
+  }
+
+  try {
+    const scorers = await fetchScorersFromProvider(code, API_KEY);
+    scorersCache.set(code, { updatedAt: now, scorers: scorers });
+    return res.json({
+      ok: true,
+      code: code,
+      cached: false,
+      scorers: scorers
+    });
+  } catch (err) {
+    return res.json({
+      ok: false,
+      code: code,
+      error: err.message,
+      scorers: cached ? cached.scorers : []
     });
   }
 });
@@ -415,6 +567,7 @@ app.get("/api/matches/live", async function (req, res) {
     return res.json({
       mode: "sample-fallback",
       provider: "sample-fallback",
+      isSample: true,
       cached: false,
       liveCount: 1,
       todayCount: 1,
@@ -433,8 +586,9 @@ app.get("/api/matches/live", async function (req, res) {
           ? result.providerName + "-live"
           : hasMatches
             ? result.providerName + "-window"
-            : "sample-fallback",
+            : "empty-live",
       provider: result.providerName,
+      isSample: !hasMatches,
       cached: false,
       today: result.todayIso,
       liveCount: result.liveCount,
@@ -463,6 +617,7 @@ app.get("/api/matches/live", async function (req, res) {
     return res.json({
       mode: "sample-fallback",
       provider: "sample-fallback",
+      isSample: true,
       cached: false,
       error: err.message,
       liveCount: 1,
