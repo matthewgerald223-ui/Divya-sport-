@@ -78,7 +78,25 @@ function mapMatch(match, todayIso) {
     status: formatStatusLabel(match.status),
     rawStatus: match.status || "SCHEDULED",
     minute:
-      match.status === "IN_PLAY" && match.minute ? `${match.minute}'` : "", kickoff, matchDay, isToday, homeTeam: match.homeTeam?.shortName \vert{}\vert{} match.homeTeam?.name \vert{}\vert{} "Home Team", awayTeam: match.awayTeam?.shortName \vert{}\vert{} match.awayTeam?.name \vert{}\vert{} "Away Team", homeScore, awayScore, events: [] }; }  async function fetchMatchesFromProvider(token) { const nowDate = new Date(); const todayIso = toIsoDate(nowDate); const endDate = new Date(nowDate.getTime() + 3 * 24 * 60 * 60 * 1000); const dateToIso = toIsoDate(endDate);  const rangedUrl = `${BASE_API_URL}?dateFrom=${todayIso}&dateTo=${dateToIso}`;
+      match.status === "IN_PLAY" && match.minute ? `${match.minute}'` : "",
+    kickoff,
+    matchDay,
+    isToday,
+    homeTeam: match.homeTeam?.shortName || match.homeTeam?.name || "Home Team",
+    awayTeam: match.awayTeam?.shortName || match.awayTeam?.name || "Away Team",
+    homeScore,
+    awayScore,
+    events: []
+  };
+}
+
+async function fetchMatchesFromProvider(token) {
+  const nowDate = new Date();
+  const todayIso = toIsoDate(nowDate);
+  const endDate = new Date(nowDate.getTime() + 3 * 24 * 60 * 60 * 1000);
+  const dateToIso = toIsoDate(endDate);
+
+  const rangedUrl = `${BASE_API_URL}?dateFrom=${todayIso}&dateTo=${dateToIso}`;
 
   let response = await fetch(rangedUrl, {
     method: "GET",
@@ -101,7 +119,7 @@ function mapMatch(match, todayIso) {
   if (!response.ok) {
     const errorText = await response.text();
     throw new Error(
-      `football-data.org HTTP ${response.status}:${errorText.slice(0, 140)}`
+      `football-data.org HTTP ${response.status}: ${errorText.slice(0, 140)}`
     );
   }
 
