@@ -41,6 +41,8 @@ const SAMPLE_MATCHES = [
     isSample: true,
     homeTeam: "Manchester City",
     awayTeam: "Arsenal",
+    homeCrest: "",
+    awayCrest: "",
     homeScore: 2,
     awayScore: 1,
     events: []
@@ -149,6 +151,8 @@ function mapFootballDataMatch(match, todayIso) {
     awayTeam:
       (match.awayTeam && (match.awayTeam.shortName || match.awayTeam.name)) ||
       "Away Team",
+    homeCrest: (match.homeTeam && match.homeTeam.crest) || "",
+    awayCrest: (match.awayTeam && match.awayTeam.crest) || "",
     homeScore: homeScore,
     awayScore: awayScore,
     events: []
@@ -205,6 +209,8 @@ function mapApiSportsFixture(item, todayIso) {
     isSample: false,
     homeTeam: (teams.home && teams.home.name) || "Home Team",
     awayTeam: (teams.away && teams.away.name) || "Away Team",
+    homeCrest: (teams.home && teams.home.logo) || "",
+    awayCrest: (teams.away && teams.away.logo) || "",
     homeScore: showScore ? (goals.home ?? 0) : null,
     awayScore: showScore ? (goals.away ?? 0) : null,
     events: []
@@ -359,6 +365,7 @@ async function fetchStandingsFromProvider(code, token) {
       return {
         pos: row.rank,
         team: (row.team && row.team.name) || "Team",
+        crest: (row.team && row.team.logo) || "",
         played: (row.all && row.all.played) ?? 0,
         gd:
           row.goalsDiff >= 0
@@ -391,6 +398,7 @@ async function fetchStandingsFromProvider(code, token) {
     return {
       pos: row.position,
       team: (row.team && (row.team.shortName || row.team.name)) || "Team",
+      crest: (row.team && row.team.crest) || "",
       played: row.playedGames ?? 0,
       gd:
         row.goalDifference >= 0
@@ -428,12 +436,16 @@ async function fetchScorersFromProvider(code, token) {
       return {
         id: String(p.id || p.name),
         name: p.name || "Player",
+        photoUrl: p.photo || "",
         team: (st.team && st.team.name) || "Club",
         pos: (st.games && st.games.position) || "FWD",
         goals: (st.goals && st.goals.total) ?? 0,
         assists: (st.goals && st.goals.assists) ?? 0,
         apps: (st.games && st.games.appearences) ?? 0,
-        rating: st.games && st.games.rating ? Number(st.games.rating).toFixed(1) : "-"
+        rating:
+          st.games && st.games.rating
+            ? Number(st.games.rating).toFixed(1)
+            : "-"
       };
     });
   }
@@ -455,6 +467,7 @@ async function fetchScorersFromProvider(code, token) {
     return {
       id: String(p.id || p.name),
       name: p.name || "Player",
+      photoUrl: "",
       team: t.shortName || t.name || "Club",
       pos: p.section || "FWD",
       goals: row.goals ?? 0,
