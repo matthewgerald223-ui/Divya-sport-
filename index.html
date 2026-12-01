@@ -2384,7 +2384,7 @@
       }
       const box = document.getElementById("homeUpcomingList");
       if (!pool.length) {
-        box.innerHTML = '<div class="fixture-item" style="text-align:center; color:var(--muted);">Loading fixtures...</div>';
+        box.innerHTML = '<div class="fixture-item" style="text-align:center; color:var(--muted);">No fixtures available right now.</div>';
         return;
       }
       const noteHtml = note ? '<div style="font-size:0.7rem; color:var(--gold); font-weight:700;">' + escapeHtml(note) + "</div>" : "";
@@ -2434,7 +2434,7 @@
           return;
         }
       } catch (_) {}
-      tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted); text-align:center;">Standings feed unavailable or awaiting API token.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted); text-align:center;">Standings unavailable right now.</td></tr>';
     }
 
     function renderHomeNews() {
