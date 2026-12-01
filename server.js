@@ -39,6 +39,7 @@ const scorersCache = new Map();
 const SAMPLE_MATCHES = [
   {
     id: "sample-mci-ars",
+    source: "sample-fallback",
     competition: "Premier League",
     competitionCode: "PL",
     status: "LIVE",
@@ -228,6 +229,21 @@ function mapApiSportsFixture(item, todayIso) {
   };
 }
 
+async function fetchWithTimeout(url, options, timeoutMs = 9000) {
+  const controller = new AbortController();
+  const timer = setTimeout(function () {
+    controller.abort();
+  }, timeoutMs);
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchApiSportsMatches(yesterdayIso, dateToIso, todayIso) {
   const base = APISPORTS_BASE.includes("api-sports.io")
     ? APISPORTS_BASE
@@ -239,7 +255,7 @@ async function fetchApiSportsMatches(yesterdayIso, dateToIso, todayIso) {
     "&to=" +
     encodeURIComponent(dateToIso);
 
-  const response = await fetch(url, {
+  const response = await fetchWithTimeout(url, {
     method: "GET",
     headers: {
       "x-apisports-key": APISPORTS_KEY,
@@ -273,7 +289,7 @@ async function fetchFootballDataMatches(yesterdayIso, dateToIso, todayIso) {
     "&dateTo=" +
     encodeURIComponent(dateToIso);
 
-  let response = await fetch(rangedUrl, {
+  let response = await fetchWithTimeout(rangedUrl, {
     method: "GET",
     headers: {
       "X-Auth-Token": FOOTBALL_DATA_TOKEN,
@@ -282,7 +298,7 @@ async function fetchFootballDataMatches(yesterdayIso, dateToIso, todayIso) {
   });
 
   if (!response.ok && [400, 403, 422].includes(response.status)) {
-    response = await fetch(endpoint, {
+    response = await fetchWithTimeout(endpoint, {
       method: "GET",
       headers: {
         "X-Auth-Token": FOOTBALL_DATA_TOKEN,
@@ -411,7 +427,7 @@ async function fetchStandingsCombined(code) {
         encodeURIComponent(String(leagueId)) +
         "&season=" +
         encodeURIComponent(String(season));
-      const res = await fetch(url, {
+      const res = await fetchWithTimeout(url, {
         headers: { "x-apisports-key": APISPORTS_KEY, Accept: "application/json" }
       });
       if (res.ok) {
@@ -439,47 +455,54 @@ async function fetchStandingsCombined(code) {
           });
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      console.error("API-Sports standings error:", err.message);
+    }
   }
 
   if (FOOTBALL_DATA_TOKEN) {
-    const base = FOOTBALL_DATA_BASE.includes("football-data.org")
-      ? FOOTBALL_DATA_BASE
-      : "https://api.football-data.org/v4";
-    const standingsBase = base.endsWith("/matches")
-      ? base.replace(/\/matches$/, "")
-      : base;
-    const url =
-      standingsBase +
-      "/competitions/" +
-      encodeURIComponent(cleanCode) +
-      "/standings";
-    const res = await fetch(url, {
-      headers: {
-        "X-Auth-Token": FOOTBALL_DATA_TOKEN,
-        Accept: "application/json"
+    try {
+      const base = FOOTBALL_DATA_BASE.includes("football-data.org")
+        ? FOOTBALL_DATA_BASE
+        : "https://api.football-data.org/v4";
+      const standingsBase = base.endsWith("/matches")
+        ? base.replace(/\/matches$/, "")
+        : base;
+      const url =
+        standingsBase +
+        "/competitions/" +
+        encodeURIComponent(cleanCode) +
+        "/standings";
+      const res = await fetchWithTimeout(url, {
+        headers: {
+          "X-Auth-Token": FOOTBALL_DATA_TOKEN,
+          Accept: "application/json"
+        }
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const totalBlock =
+          (json.standings || []).find(function (s) {
+            return s.type === "TOTAL";
+          }) || (json.standings && json.standings[0]);
+        const table = (totalBlock && totalBlock.table) || [];
+        return table.slice(0, 10).map(function (row) {
+          return {
+            pos: row.position,
+            team: (row.team && (row.team.shortName || row.team.name)) || "Team",
+            crest: (row.team && row.team.crest) || "",
+            played: row.playedGames ?? 0,
+            gd:
+              row.goalDifference >= 0
+                ? "+" + String(row.goalDifference)
+                : String(row.goalDifference ?? 0),
+            pts: row.points ?? 0
+          };
+        });
       }
-    });
-    if (!res.ok) throw new Error("Standings HTTP " + res.status);
-    const json = await res.json();
-    const totalBlock =
-      (json.standings || []).find(function (s) {
-        return s.type === "TOTAL";
-      }) || (json.standings && json.standings[0]);
-    const table = (totalBlock && totalBlock.table) || [];
-    return table.slice(0, 10).map(function (row) {
-      return {
-        pos: row.position,
-        team: (row.team && (row.team.shortName || row.team.name)) || "Team",
-        crest: (row.team && row.team.crest) || "",
-        played: row.playedGames ?? 0,
-        gd:
-          row.goalDifference >= 0
-            ? "+" + String(row.goalDifference)
-            : String(row.goalDifference ?? 0),
-        pts: row.points ?? 0
-      };
-    });
+    } catch (err) {
+      console.error("football-data.org standings error:", err.message);
+    }
   }
 
   return [];
@@ -505,7 +528,7 @@ async function fetchScorersCombined(code) {
         encodeURIComponent(String(leagueId)) +
         "&season=" +
         encodeURIComponent(String(season));
-      const res = await fetch(url, {
+      const res = await fetchWithTimeout(url, {
         headers: { "x-apisports-key": APISPORTS_KEY, Accept: "application/json" }
       });
       if (res.ok) {
@@ -532,42 +555,49 @@ async function fetchScorersCombined(code) {
           });
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      console.error("API-Sports scorers error:", err.message);
+    }
   }
 
   if (FOOTBALL_DATA_TOKEN) {
-    const base = FOOTBALL_DATA_BASE.includes("football-data.org")
-      ? FOOTBALL_DATA_BASE
-      : "https://api.football-data.org/v4";
-    const scorersBase = base.endsWith("/matches")
-      ? base.replace(/\/matches$/, "")
-      : base;
-    const url =
-      scorersBase + "/competitions/" + encodeURIComponent(cleanCode) + "/scorers";
-    const res = await fetch(url, {
-      headers: {
-        "X-Auth-Token": FOOTBALL_DATA_TOKEN,
-        Accept: "application/json"
+    try {
+      const base = FOOTBALL_DATA_BASE.includes("football-data.org")
+        ? FOOTBALL_DATA_BASE
+        : "https://api.football-data.org/v4";
+      const scorersBase = base.endsWith("/matches")
+        ? base.replace(/\/matches$/, "")
+        : base;
+      const url =
+        scorersBase + "/competitions/" + encodeURIComponent(cleanCode) + "/scorers";
+      const res = await fetchWithTimeout(url, {
+        headers: {
+          "X-Auth-Token": FOOTBALL_DATA_TOKEN,
+          Accept: "application/json"
+        }
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const scorers = Array.isArray(json.scorers) ? json.scorers : [];
+        return scorers.slice(0, 8).map(function (row) {
+          const p = row.player || {};
+          const t = row.team || {};
+          return {
+            id: String(p.id || p.name),
+            name: p.name || "Player",
+            photoUrl: "",
+            team: t.shortName || t.name || "Club",
+            pos: p.section || "FWD",
+            goals: row.goals ?? 0,
+            assists: row.assists ?? 0,
+            apps: row.playedMatches ?? 0,
+            rating: "-"
+          };
+        });
       }
-    });
-    if (!res.ok) throw new Error("Scorers HTTP " + res.status);
-    const json = await res.json();
-    const scorers = Array.isArray(json.scorers) ? json.scorers : [];
-    return scorers.slice(0, 8).map(function (row) {
-      const p = row.player || {};
-      const t = row.team || {};
-      return {
-        id: String(p.id || p.name),
-        name: p.name || "Player",
-        photoUrl: "",
-        team: t.shortName || t.name || "Club",
-        pos: p.section || "FWD",
-        goals: row.goals ?? 0,
-        assists: row.assists ?? 0,
-        apps: row.playedMatches ?? 0,
-        rating: "-"
-      };
-    });
+    } catch (err) {
+      console.error("football-data.org scorers error:", err.message);
+    }
   }
 
   return [];
