@@ -569,7 +569,10 @@ async function fetchScorersCombined(code) {
         ? base.replace(/\/matches$/, "")
         : base;
       const url =
-        scorersBase + "/competitions/" + encodeURIComponent(cleanCode) + "/scorers";
+        scorersBase +
+        "/competitions/" +
+        encodeURIComponent(cleanCode) +
+        "/scorers";
       const res = await fetchWithTimeout(url, {
         headers: {
           "X-Auth-Token": FOOTBALL_DATA_TOKEN,
