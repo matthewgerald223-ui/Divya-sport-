@@ -775,6 +775,43 @@
       width: 32px;
     }
 
+    .hero-showcase-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(250, 204, 21, 0.32);
+      flex-wrap: wrap;
+    }
+
+    .hero-match-sides {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .hero-score-badge {
+      font-size: 1.05rem;
+      font-weight: 900;
+      color: var(--gold);
+      background: rgba(8, 9, 12, 0.72);
+      border: 1px solid rgba(250, 204, 21, 0.45);
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-players-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
     /* Live Match Centre & Status Buckets */
     .live-scroll-area {
       display: flex;
@@ -1560,7 +1597,8 @@
               <div>
                 <span class="hero-kicker" id="heroKicker">DIVYA SPORT &bull; SYNCING LIVE FEED</span>
                 <h1 class="hero-title" id="heroHeadline">Your Ultimate Football <span>Companion</span></h1>
-                <p class="hero-sub" id="heroDesc">Live Scores &bull; Upcoming Kickoff Times &bull; Full-Time Results &bull; Fan Predictions</p>
+                <p class="hero-sub" id="heroDesc">Live scores, upcoming kickoff date &amp; time, full-time results, and fan predictions.</p>
+                <div id="heroMatchShowcase"></div>
               </div>
               <div class="hero-footer-bar">
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -2253,6 +2291,7 @@
     let homeTableIdx = 0;
     let fullLeagueIdx = 0;
     let heroSlideIdx = 0;
+    let heroAutoTimer = null;
     let selectedMatchDetailId = null;
     let selectedMatchTab = "overview";
     let matchesMode = "ALL";
@@ -2457,7 +2496,6 @@
         );
       }
 
-      // UPCOMING: clearly display date + kickoff time (no fake scoreline)
       return (
         '<div class="live-score-box">' +
           '<div class="kickoff-datetime">' + escapeHtml(m.kickoffDateLabel) + "</div>" +
@@ -2537,6 +2575,106 @@
       return sections.length
         ? sections.join("")
         : '<div class="fixture-item" style="text-align:center; color:var(--muted);">No matches in this filter right now.</div>';
+    }
+
+    function findFeaturedPlayersForMatch(m) {
+      if (!m || !Array.isArray(liveScorers) || !liveScorers.length) return [];
+      const hLow = String(m.homeTeam || "").toLowerCase();
+      const aLow = String(m.awayTeam || "").toLowerCase();
+      const matched = liveScorers.filter(function (p) {
+        const tLow = String(p.team || "").toLowerCase();
+        if (!tLow) return false;
+        return (hLow && (hLow.includes(tLow) || tLow.includes(hLow))) ||
+               (aLow && (aLow.includes(tLow) || tLow.includes(aLow)));
+      });
+      return matched.slice(0, 2);
+    }
+
+    function getHeroSlidesPool() {
+      const liveFirst = allMatches.filter(function (m) { return m.isLive; });
+      const finishedList = allMatches.filter(function (m) { return m.isFinished; });
+      const actionMatches = liveFirst.concat(finishedList).slice(0, 6);
+
+      if (actionMatches.length) {
+        return actionMatches.map(function (m) {
+          const scoreLabel = m.hasScores ? (m.homeScore + " - " + m.awayScore) : m.clockText;
+          const statusTag = m.isLive ? ("LIVE • " + m.clockText) : ("FINISHED • " + m.clockText);
+          return {
+            mode: "match",
+            match: m,
+            kicker: statusTag,
+            title: escapeHtml(m.homeTeam) + " <span>vs</span> " + escapeHtml(m.awayTeam),
+            desc: m.competition + " — Real-time match showcase",
+            scoreLabel: scoreLabel
+          };
+        });
+      }
+
+      return HERO_SLIDES.map(function (s) {
+        return {
+          mode: "editorial",
+          kicker: s.kicker,
+          title: s.title,
+          desc: s.desc
+        };
+      });
+    }
+
+    function renderHeroDots(count) {
+      const safeCount = Math.max(1, count);
+      if (heroSlideIdx >= safeCount) heroSlideIdx = 0;
+      setHtmlSafe("heroDots", Array.from({ length: safeCount }, function (_, i) {
+        return '<button class="hero-dot' + (i === heroSlideIdx ? " active" : "") + '" data-slide="' + i + '" type="button" aria-label="Slide ' + (i + 1) + '"></button>';
+      }).join(""));
+    }
+
+    function renderHeroSlide() {
+      const pool = getHeroSlidesPool();
+      renderHeroDots(pool.length);
+      const slide = pool[heroSlideIdx] || pool[0];
+      if (!slide) return;
+
+      setTextSafe("heroKicker", slide.kicker);
+      setHtmlSafe("heroHeadline", slide.title);
+      setTextSafe("heroDesc", slide.desc);
+
+      if (slide.mode === "match" && slide.match) {
+        const m = slide.match;
+        const players = findFeaturedPlayersForMatch(m);
+        const playersHtml = players.length
+          ? '<div class="hero-players-strip">' + players.map(function (p) {
+              return renderPlayerPortrait(p);
+            }).join("") + "</div>"
+          : "";
+
+        setHtmlSafe("heroMatchShowcase",
+          '<div class="hero-showcase-row" data-open-match="' + escapeHtml(m.id) + '" style="cursor:pointer;">' +
+            '<div class="hero-match-sides">' +
+              renderClubCrest(m.homeTeam, m.homeCrest) +
+              '<strong style="font-size:0.84rem;">' + escapeHtml(m.homeTeam) + "</strong>" +
+              '<span class="hero-score-badge">' + escapeHtml(slide.scoreLabel) + "</span>" +
+              '<strong style="font-size:0.84rem;">' + escapeHtml(m.awayTeam) + "</strong>" +
+              renderClubCrest(m.awayTeam, m.awayCrest) +
+            "</div>" +
+            playersHtml +
+          "</div>"
+        );
+      } else {
+        setHtmlSafe("heroMatchShowcase", "");
+      }
+
+      applyHeroAsset(heroSlideIdx);
+    }
+
+    function startHeroAutoSlide() {
+      if (heroAutoTimer) clearInterval(heroAutoTimer);
+      heroAutoTimer = setInterval(function () {
+        const pool = getHeroSlidesPool();
+        if (pool.length > 1) {
+          heroSlideIdx = (heroSlideIdx + 1) % pool.length;
+          renderHeroSlide();
+        }
+      }, 6000);
     }
 
     function matchesClubPreference(m) {
@@ -2684,6 +2822,7 @@
             badge.className = "api-badge live-src";
           }
           renderHomePlayers();
+          renderHeroSlide();
           return;
         }
       } catch (_) {}
@@ -3025,7 +3164,7 @@
       }
       if (newsHits.length) {
         html += '<div class="search-cat-label">News</div>' + newsHits.map(function (n) {
-          return '<div class="search-hit" data-article-id="' + escapeHtml(n.id) + '"><span>' + escapeHtml(n.title) + '</span><span style="color:var(--muted); font-size:0.72rem;">Note</span></div>';
+          return '<div class="search-hit" data-article-id="' + escapeHtml(n.id) + '"><span>' + escapeHtml(n.title) + '</span><span style="color:var(--muted); font-size:0.72rem;">Note</span></div>";
         }).join("");
       }
       if (!html) {
@@ -3288,6 +3427,7 @@
               : ("DIVYA SPORT • " + allMatches.length + " MATCHES LOADED"))
         );
 
+        renderHeroSlide();
         renderHomeLive();
         renderHomeUpcoming();
         renderTopLeaguesAndSpotlight();
@@ -3314,18 +3454,18 @@
       document.body.classList.toggle("light-theme");
     });
 
+    document.getElementById("heroBannerBox")?.addEventListener("mouseenter", function () {
+      if (heroAutoTimer) clearInterval(heroAutoTimer);
+    });
+
+    document.getElementById("heroBannerBox")?.addEventListener("mouseleave", startHeroAutoSlide);
+
     document.getElementById("heroDots")?.addEventListener("click", function (e) {
       const dot = e.target.closest("[data-slide]");
       if (!dot) return;
       heroSlideIdx = Number(dot.dataset.slide) || 0;
-      const slide = HERO_SLIDES[heroSlideIdx] || HERO_SLIDES[0];
-      setTextSafe("heroKicker", slide.kicker);
-      setHtmlSafe("heroHeadline", slide.title);
-      setHtmlSafe("heroDesc", slide.desc);
-      document.querySelectorAll(".hero-dot").forEach(function (d, i) {
-        d.classList.toggle("active", i === heroSlideIdx);
-      });
-      applyHeroAsset(heroSlideIdx);
+      renderHeroSlide();
+      startHeroAutoSlide();
     });
 
     document.getElementById("expandLiveBtn")?.addEventListener("click", function () {
@@ -3662,7 +3802,8 @@
 
     /* Initial Boot */
     persistState();
-    applyHeroAsset(0);
+    renderHeroSlide();
+    startHeroAutoSlide();
     initComparisonSelectors();
     renderHomeNews();
     renderHomeStandings();
