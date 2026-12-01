@@ -62,7 +62,6 @@
       line-height: 1.45;
     }
 
-    /* Centralized Asset Frames (Zero Layout Shift) */
     .asset-frame {
       position: relative;
       display: inline-grid;
@@ -145,7 +144,6 @@
       display: none;
     }
 
-    /* Layout Shell */
     .app-shell {
       display: grid;
       grid-template-columns: 244px minmax(0, 1fr);
@@ -157,7 +155,6 @@
       grid-template-columns: 76px minmax(0, 1fr);
     }
 
-    /* Sidebar */
     .sidebar {
       background: var(--panel);
       border-right: 1px solid var(--border);
@@ -377,7 +374,6 @@
       transform: translateX(-20px);
     }
 
-    /* Buttons */
     .gold-btn {
       background: var(--gold);
       color: #111827;
@@ -430,7 +426,6 @@
       color: var(--gold);
     }
 
-    /* Main Column */
     .main-column {
       display: flex;
       flex-direction: column;
@@ -466,7 +461,6 @@
       cursor: pointer;
     }
 
-    /* Global Search */
     .search-wrapper {
       position: relative;
       flex: 1;
@@ -623,7 +617,6 @@
       gap: 14px;
     }
 
-    /* Reusable Card & Badges */
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -681,7 +674,6 @@
       border-color: rgba(250, 204, 21, 0.35);
     }
 
-    /* Hero Banner */
     .hero-grid {
       display: grid;
       grid-template-columns: 1.45fr 1.15fr;
@@ -775,7 +767,6 @@
       width: 32px;
     }
 
-    /* Live Match Centre */
     .live-scroll-area {
       display: flex;
       flex-direction: column;
@@ -873,7 +864,6 @@
       border-color: rgba(250, 204, 21, 0.3);
     }
 
-    /* Filter Pills */
     .pills-row {
       display: flex;
       align-items: center;
@@ -906,7 +896,6 @@
       font-weight: 800;
     }
 
-    /* Dashboard Grids */
     .mid-grid {
       display: grid;
       grid-template-columns: 1fr 1.35fr 1fr;
@@ -925,7 +914,6 @@
       gap: 12px;
     }
 
-    /* Tables */
     .table-wrap {
       width: 100%;
       overflow-x: auto;
@@ -955,7 +943,6 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* News Cards */
     .news-layout {
       display: grid;
       grid-template-columns: 1.15fr 1fr;
@@ -1040,7 +1027,6 @@
       line-height: 1.25;
     }
 
-    /* Pitch & Analysis */
     .pitch-box {
       background: linear-gradient(90deg, #14532d 0%, #166534 50%, #14532d 100%);
       border: 1px solid rgba(255, 255, 255, 0.16);
@@ -1067,31 +1053,6 @@
       opacity: 0.82;
     }
 
-    .poss-bar {
-      height: 7px;
-      border-radius: 999px;
-      background: #2563eb;
-      overflow: hidden;
-      display: flex;
-    }
-
-    .poss-home {
-      background: var(--gold);
-      height: 100%;
-    }
-
-    .stat-line {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.75rem;
-      color: var(--muted);
-    }
-
-    .stat-line strong {
-      color: var(--text);
-    }
-
-    /* Fixtures & Predictions */
     .fixture-item {
       background: var(--panel-2);
       border: 1px solid var(--border);
@@ -1145,7 +1106,6 @@
       font-weight: 800;
     }
 
-    /* Top Leagues & Quick Features */
     .leagues-strip {
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1193,7 +1153,6 @@
       border-color: var(--gold);
     }
 
-    /* Tabs */
     .sub-tabs {
       display: flex;
       gap: 6px;
@@ -1217,7 +1176,6 @@
       border-color: var(--gold);
     }
 
-    /* Page View Switching */
     .page-view {
       display: none;
       flex-direction: column;
@@ -1228,7 +1186,6 @@
       display: flex;
     }
 
-    /* Newsletter & Footer */
     .newsletter-strip {
       background: linear-gradient(120deg, rgba(250, 204, 21, 0.16), var(--panel));
       border: 1px solid rgba(250, 204, 21, 0.35);
@@ -1295,7 +1252,6 @@
       color: var(--gold);
     }
 
-    /* Modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -1325,7 +1281,6 @@
       gap: 12px;
     }
 
-    /* Mobile Bottom Bar */
     .mobile-bottom-nav {
       display: none;
       position: fixed;
@@ -1478,7 +1433,6 @@
       </header>
 
       <main class="content-container">
-        <!-- ==================== HOME ==================== -->
         <div class="page-view active" id="view-home">
           <section class="hero-grid">
             <div class="hero-banner" id="heroBannerBox">
@@ -1654,7 +1608,6 @@
           </section>
         </div>
 
-        <!-- ==================== OTHER FULL VIEWS ==================== -->
         <div class="page-view" id="view-live">
           <div class="card">
             <div class="panel-head">
@@ -1928,6 +1881,7 @@
 
     function escapeHtml(str) {
       return String(str ?? "")
+        .replaceAll("&amp;", "&")
         .replaceAll("&", "&amp;")
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;")
@@ -1989,12 +1943,12 @@
     }
 
     function renderPlayerPortrait(player) {
-      const url = DIVYA_ASSET_MAP.players[player.id] || player.photoUrl || "";
-      const key = "player:" + player.id;
+      const url = (player && player.photoUrl) || (player && DIVYA_ASSET_MAP.players[player.id]) || "";
+      const key = "player:" + String((player && player.id) || "");
       return renderAssetBox({
         url: url,
-        alt: player.name + " portrait",
-        fallbackText: monogram(player.name, 2),
+        alt: ((player && player.name) || "Player") + " portrait",
+        fallbackText: monogram(player && player.name, 2),
         frameClass: "asset-player",
         cacheKey: key
       });
@@ -2087,7 +2041,7 @@
         category: "Premier League",
         tag: "Matchweek Note",
         time: "Editorial",
-        title: "Title Race &amp; Squad Depth Across Top-Flight Fixtures",
+        title: "Title Race & Squad Depth Across Top-Flight Fixtures",
         summary: "Rotation, set-piece efficiency, and transition control continue to separate top sides across congested schedules.",
         body: "Editorial note: Connect a news or Facebook Page feed endpoint in server.js to stream live headlines automatically."
       },
@@ -2105,7 +2059,7 @@
         category: "Champions League",
         tag: "UCL",
         time: "Editorial",
-        title: "European Group &amp; League Phase Tiebreakers in Focus",
+        title: "European Group & League Phase Tiebreakers in Focus",
         summary: "Goal difference and away results remain critical as European competitions progress.",
         body: "Editorial note: Connect a competition news source to update matchday previews dynamically."
       },
@@ -2432,6 +2386,7 @@
       box.innerHTML = noteHtml + pool.slice(0, 6).map(function (m) {
         const isFav = savedMatches.has(m.id);
         const pick = predictions[m.id] || "";
+        const statusTag = m.isFinished ? "FINISHED" : (m.isLive ? "LIVE" : m.window);
         const chips = ["HOME", "DRAW", "AWAY"].map(function (code) {
           const lbl = code === "HOME" ? "1 (Home)" : code === "DRAW" ? "X (Draw)" : "2 (Away)";
           return '<button type="button" class="pick-chip' + (pick === code ? " active" : "") + '" data-pick-id="' + escapeHtml(m.id) + '" data-pick-val="' + code + '">' + lbl + "</button>";
@@ -2439,7 +2394,7 @@
         const scoreInline = m.hasScores ? ' <span style="color:var(--gold);">(' + escapeHtml(m.homeScore) + "-" + escapeHtml(m.awayScore) + ")</span>" : "";
         return (
           '<div class="fixture-item">' +
-            '<div class="fixture-top"><span>' + escapeHtml(m.competition) + " &bull; " + escapeHtml(m.clockText) + " &bull; " + escapeHtml(m.window) + '</span>' +
+            '<div class="fixture-top"><span>' + escapeHtml(m.competition) + " &bull; " + escapeHtml(m.clockText) + " &bull; " + escapeHtml(statusTag) + '</span>' +
             '<button type="button" data-save-id="' + escapeHtml(m.id) + '" style="background:none; border:none; color:' + (isFav ? "var(--gold)" : "var(--muted)") + '; font-weight:800; cursor:pointer; font-size:0.73rem;">' + (isFav ? "&#9733; Saved" : "&#9734; Save") + "</button></div>" +
             '<div class="fixture-teams">' +
               '<span style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">' +
@@ -2798,7 +2753,7 @@
       }
       if (newsHits.length) {
         html += '<div class="search-cat-label">News</div>' + newsHits.map(function (n) {
-          return '<div class="search-hit" data-article-id="' + n.id + '"><span>' + escapeHtml(n.title) + '</span><span style="color:var(--muted); font-size:0.72rem;">Note</span></div>';
+          return '<div class="search-hit" data-article-id="' + n.id + '"><span>' + escapeHtml(n.title) + '</span><span style="color:var(--muted); font-size:0.72rem;">Note</span></div>";
         }).join("");
       }
       if (!html) {
@@ -2840,7 +2795,6 @@
       }
     }
 
-    /* Event Wiring */
     document.getElementById("collapseSidebarBtn").addEventListener("click", function () {
       document.getElementById("appShell").classList.toggle("collapsed");
     });
@@ -2876,7 +2830,7 @@
     document.getElementById("refreshFeedBtn").addEventListener("click", function () {
       loadLiveMatches();
       renderHomeStandings();
-      loadScorersAndRender();
+      loadScorersAndRender().then(initComparisonSelectors);
     });
 
     document.getElementById("livePageRefreshBtn").addEventListener("click", loadLiveMatches);
@@ -2894,14 +2848,14 @@
       if (idx !== -1) {
         homeTableIdx = idx;
         renderHomeStandings();
-        loadScorersAndRender();
+        loadScorersAndRender().then(initComparisonSelectors);
       }
     });
 
     document.getElementById("cycleStandingsBtn").addEventListener("click", function () {
       homeTableIdx += 1;
       renderHomeStandings();
-      loadScorersAndRender();
+      loadScorersAndRender().then(initComparisonSelectors);
     });
 
     document.getElementById("homeNewsFilterRow").addEventListener("click", function (e) {
@@ -3156,7 +3110,6 @@
       if (e.target.id === "globalModal") document.getElementById("globalModal").classList.remove("open");
     });
 
-    /* Initial Boot */
     persistState();
     applyHeroAsset(0);
     initComparisonSelectors();
