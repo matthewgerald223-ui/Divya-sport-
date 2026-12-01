@@ -2,6 +2,7 @@ require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const path = require("path");
+const fs = require("fs");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -229,7 +230,7 @@ function mapApiSportsFixture(item, todayIso) {
   };
 }
 
-async function fetchWithTimeout(url, options, timeoutMs = 9000) {
+async function fetchWithTimeout(url, options, timeoutMs = 15000) {
   const controller = new AbortController();
   const timer = setTimeout(function () {
     controller.abort();
@@ -606,8 +607,14 @@ async function fetchScorersCombined(code) {
   return [];
 }
 
+const publicDir = fs.existsSync(path.join(__dirname, "index.html"))
+  ? __dirname
+  : fs.existsSync(path.join(__dirname, "src", "index.html"))
+    ? path.join(__dirname, "src")
+    : __dirname;
+
 app.use(cors());
-app.use(express.static(path.join(__dirname)));
+app.use(express.static(publicDir));
 
 app.get("/api/health", function (req, res) {
   const providers = [];
@@ -775,7 +782,7 @@ app.get("/api/matches/live", async function (req, res) {
 });
 
 app.use(function (req, res) {
-  res.sendFile(path.join(__dirname, "index.html"));
+  res.sendFile(path.join(publicDir, "index.html"));
 });
 
 app.listen(PORT, function () {
