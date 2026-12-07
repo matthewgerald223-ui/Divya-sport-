@@ -1,0 +1,25 @@
+{
+  "name": "M SCORE — Live Football",
+  "short_name": "M SCORE",
+  "description": "Live football scores, fixtures, league standings, match centre, player profiles, and fan chat.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#05070c",
+  "theme_color": "#facc15",
+  "icons": [
+    {
+      "src": "/Messi.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/halland.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}
