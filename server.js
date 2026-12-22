@@ -293,7 +293,10 @@ function canonicalTeamKey(name) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\b(fc|cf|sc|afc|ssc|rc|cd|ud|as|ac|inter|club|atletico)\b/g, " ")
+    .replace(
+      /\b(fc|cf|sc|afc|ssc|rc|cd|ud|as|ac|inter|club|atletico|sporting|clube|de|da|do|b|ii|u23|u21|u19)\b/g,
+      " "
+    )
     .replace(/\s+/g, " ")
     .trim();
 
@@ -330,7 +333,11 @@ function canonicalTeamKey(name) {
     "newcastle united": "newcastle",
     newcastle: "newcastle",
     "west ham united": "west ham",
-    "west ham": "west ham"
+    "west ham": "west ham",
+    braga: "sporting braga",
+    "sporting braga": "sporting braga",
+    "academico vise": "academico viseu",
+    "academico viseu": "academico viseu"
   };
 
   return aliases[s] || s;
@@ -793,8 +800,38 @@ function upsertMatches(mappedItems) {
   let touched = 0;
   for (const item of mappedItems) {
     if (!item || !isWithinMatchWindow(item.matchDay)) continue;
-    const guarded = applyMonotonicGuard(item);
+
+    const goalCount = Array.isArray(item.events)
+      ? item.events.filter((e) => String(e.type || "").toUpperCase() === "GOAL").length
+      : 0;
+
+    const enriched = {
+      ...item,
+      goalEventsCount: goalCount,
+      scoreMissingFromFeed:
+        (item.status === "LIVE" || item.status === "HT" || item.status === "FT") &&
+        (item.homeScore === null || item.awayScore === null)
+    };
+
+    const guarded = applyMonotonicGuard(enriched);
     const key = matchDedupeKey(guarded);
+    const existing = matchesByKey.get(key);
+
+    if (
+      existing &&
+      sourceTrustScore(existing.source) > sourceTrustScore(guarded.source) &&
+      existing.matchDay === guarded.matchDay
+    ) {
+      matchesByKey.set(key, {
+        ...existing,
+        homeCrest: existing.homeCrest || guarded.homeCrest || "",
+        awayCrest: existing.awayCrest || guarded.awayCrest || "",
+        venue: existing.venue || guarded.venue || "",
+        events: existing.events?.length ? existing.events : guarded.events || []
+      });
+      continue;
+    }
+
     matchesByKey.set(key, guarded);
     touched += 1;
   }
