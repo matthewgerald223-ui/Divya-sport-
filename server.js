@@ -262,12 +262,24 @@ function getConfiguredProviders() {
   return providers;
 }
 
+function sourceTrustScore(source) {
+  if (source === "football-data") return 3;
+  if (source === "goal-api") return 2;
+  if (source === "thesportsdb") return 1;
+  return 0;
+}
+
 function toIsoDate(dateObj) {
   return dateObj.toISOString().slice(0, 10);
 }
 
 function dateOffsetIso(daysOffset = 0) {
   return toIsoDate(new Date(Date.now() + daysOffset * 86400000));
+}
+
+function isWithinMatchWindow(matchDay) {
+  if (!matchDay || !/^\d{4}-\d{2}-\d{2}$/.test(matchDay)) return false;
+  return matchDay >= dateOffsetIso(-2) && matchDay <= dateOffsetIso(2);
 }
 
 function canonicalCompetitionName(rawName) {
@@ -427,11 +439,16 @@ function applyMonotonicGuard(match) {
     return normalized;
   }
 
+  const prevTrust = sourceTrustScore(prev.source);
+  const curTrust = sourceTrustScore(normalized.source);
   const prevPrio = statusPriority(prev.status);
   const curPrio = statusPriority(normalized.status);
   let guarded = { ...normalized };
 
+  const higherTrustOverride = curTrust > prevTrust && normalized.status !== "CANCELLED";
+
   if (
+    !higherTrustOverride &&
     curPrio < prevPrio &&
     prev.matchDay === guarded.matchDay &&
     !(prev.status !== "FT" && guarded.status === "FT")
@@ -450,7 +467,8 @@ function applyMonotonicGuard(match) {
     (guarded.status === "LIVE" || guarded.status === "HT" || guarded.status === "FT") &&
     (guarded.homeScore === null || guarded.awayScore === null) &&
     prev.homeScore !== null &&
-    prev.awayScore !== null
+    prev.awayScore !== null &&
+    prev.matchDay === guarded.matchDay
   ) {
     guarded = {
       ...guarded,
@@ -530,6 +548,9 @@ function mapFootballDataMatch(item, todayIso) {
     }
   }
 
+  const hNum = ftScore.home !== undefined && ftScore.home !== null ? Number(ftScore.home) : null;
+  const aNum = ftScore.away !== undefined && ftScore.away !== null ? Number(ftScore.away) : null;
+
   return finalizeMatchStatusAndClock({
     id: "fd-" + String(item.id || `${homeObj.name || "home"}-${awayObj.name || "away"}`),
     providerId: String(item.id || ""),
@@ -551,8 +572,8 @@ function mapFootballDataMatch(item, todayIso) {
     awayTeamId: awayObj.id || null,
     homeCrest: homeObj.crest || "",
     awayCrest: awayObj.crest || "",
-    homeScore: showScore ? (ftScore.home ?? 0) : null,
-    awayScore: showScore ? (ftScore.away ?? 0) : null,
+    homeScore: showScore && hNum !== null && !Number.isNaN(hNum) ? hNum : null,
+    awayScore: showScore && aNum !== null && !Number.isNaN(aNum) ? aNum : null,
     events
   });
 }
@@ -626,6 +647,9 @@ function mapGoalMatch(item, todayIso) {
     };
   });
 
+  const hNum = hScoreRaw !== undefined && hScoreRaw !== null ? Number(hScoreRaw) : null;
+  const aNum = aScoreRaw !== undefined && aScoreRaw !== null ? Number(aScoreRaw) : null;
+
   return finalizeMatchStatusAndClock({
     id:
       "ga-" +
@@ -658,8 +682,8 @@ function mapGoalMatch(item, todayIso) {
     awayTeamId: awayObj.id || item.awayTeamId || null,
     homeCrest: homeObj.logo || homeObj.crest || homeObj.badge || "",
     awayCrest: awayObj.logo || awayObj.crest || awayObj.badge || "",
-    homeScore: showScore ? (hScoreRaw ?? 0) : null,
-    awayScore: showScore ? (aScoreRaw ?? 0) : null,
+    homeScore: showScore && hNum !== null && !Number.isNaN(hNum) ? hNum : null,
+    awayScore: showScore && aNum !== null && !Number.isNaN(aNum) ? aNum : null,
     events
   });
 }
@@ -724,7 +748,7 @@ function mapTheSportsDbEvent(ev, todayIso) {
 
 function getMatchesSnapshot(cachedFlag = true) {
   const todayIso = toIsoDate(new Date());
-  const list = [...matchesByKey.values()];
+  const list = [...matchesByKey.values()].filter((m) => isWithinMatchWindow(m.matchDay));
   const liveMatches = list.filter((m) => m.status === "LIVE" || m.status === "HT");
   const todayMatches = list.filter((m) => m.isToday);
   const providers = getConfiguredProviders();
@@ -768,7 +792,7 @@ function broadcastSse(eventName, payload) {
 function upsertMatches(mappedItems) {
   let touched = 0;
   for (const item of mappedItems) {
-    if (!item) continue;
+    if (!item || !isWithinMatchWindow(item.matchDay)) continue;
     const guarded = applyMonotonicGuard(item);
     const key = matchDedupeKey(guarded);
     matchesByKey.set(key, guarded);
@@ -777,7 +801,7 @@ function upsertMatches(mappedItems) {
   return touched;
 }
 
-async function fetchJsonWithTimeout(url, headers = {}, timeoutMs = 12000) {
+async function fetchJsonWithTimeout(url, headers = {}, timeoutMs = 15000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -925,7 +949,10 @@ async function pollAllLeaguesMatches(todayIso) {
         `/matches?dateFrom=${encodeURIComponent(dateOffsetIso(-1))}&dateTo=${encodeURIComponent(dateOffsetIso(1))}`
       );
       for (const item of fdMatches?.matches || []) {
-        collected.push(mapFootballDataMatch(item, todayIso));
+        const mapped = mapFootballDataMatch(item, todayIso);
+        if (isWithinMatchWindow(mapped.matchDay)) {
+          collected.push(mapped);
+        }
       }
     } catch (err) {
       console.error("Football-Data /matches error:", err.message);
@@ -940,7 +967,10 @@ async function pollAllLeaguesMatches(todayIso) {
 
     if (liveRes.status === "fulfilled") {
       for (const item of extractArray(liveRes.value, ["data", "fixtures", "matches"])) {
-        collected.push(mapGoalMatch(item, todayIso));
+        const mapped = mapGoalMatch(item, todayIso);
+        if (isWithinMatchWindow(mapped.matchDay)) {
+          collected.push(mapped);
+        }
       }
     } else {
       console.error("GOAL API /fixtures/live error:", liveRes.reason?.message || liveRes.reason);
@@ -948,7 +978,10 @@ async function pollAllLeaguesMatches(todayIso) {
 
     if (todayRes.status === "fulfilled") {
       for (const item of extractArray(todayRes.value, ["data", "fixtures", "matches"])) {
-        collected.push(mapGoalMatch(item, todayIso));
+        const mapped = mapGoalMatch(item, todayIso);
+        if (isWithinMatchWindow(mapped.matchDay)) {
+          collected.push(mapped);
+        }
       }
     } else {
       console.error("GOAL API /fixtures date error:", todayRes.reason?.message || todayRes.reason);
@@ -960,12 +993,16 @@ async function pollAllLeaguesMatches(todayIso) {
       `/eventsday.php?d=${encodeURIComponent(dateOffsetIso(0))}&s=Soccer`
     );
     for (const ev of tsdbJson?.events || []) {
-      collected.push(mapTheSportsDbEvent(ev, todayIso));
+      const mapped = mapTheSportsDbEvent(ev, todayIso);
+      if (isWithinMatchWindow(mapped.matchDay)) {
+        collected.push(mapped);
+      }
     }
   } catch (err) {
     console.error("TheSportsDB day events error:", err.message);
   }
 
+  collected.sort((a, b) => sourceTrustScore(a.source) - sourceTrustScore(b.source));
   return collected;
 }
 
@@ -982,6 +1019,14 @@ async function runRefreshCycle(force = false) {
     try {
       const todayIso = toIsoDate(new Date());
       const items = await pollAllLeaguesMatches(todayIso);
+
+      for (const [k, v] of matchesByKey.entries()) {
+        if (!isWithinMatchWindow(v?.matchDay)) matchesByKey.delete(k);
+      }
+      for (const [k, v] of lastKnownMatchStates.entries()) {
+        if (!isWithinMatchWindow(v?.matchDay)) lastKnownMatchStates.delete(k);
+      }
+
       upsertMatches(items);
 
       const snapshot = getMatchesSnapshot(false);
@@ -1039,7 +1084,9 @@ function handleGoalWsMessage(rawData) {
   }
 
   if (candidates.length > 0) {
-    const mapped = candidates.map((item) => mapGoalMatch(item, todayIso));
+    const mapped = candidates
+      .map((item) => mapGoalMatch(item, todayIso))
+      .filter((m) => isWithinMatchWindow(m.matchDay));
     const touched = upsertMatches(mapped);
     if (touched > 0) {
       lastWsUpdateAt = Date.now();
@@ -1703,6 +1750,7 @@ app.post("/api/community/messages", createRateLimiter("chat-post", 25, 60000), f
   auth.store.rooms[room].unshift(msg);
   auth.store.rooms[room] = auth.store.rooms[room].slice(0, 100);
   writeStore(auth.store);
+  broadcastSse("chat", { room, message: msg });
 
   return res.status(201).json({ ok: true, message: msg });
 });
