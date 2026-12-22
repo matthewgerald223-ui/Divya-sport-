@@ -392,6 +392,110 @@ function statusPriority(statusLabel) {
   return 0;
 }
 
+function isGoalEvent(ev) {
+  const type = String(ev?.type || "").toUpperCase();
+  const detail = String(ev?.detail || "").toLowerCase();
+  return type === "GOAL" || type.includes("GOAL") || detail.includes("own goal");
+}
+
+function isOwnGoalEvent(ev) {
+  const type = String(ev?.type || "").toUpperCase();
+  const detail = String(ev?.detail || "").toLowerCase();
+  return type === "OWN_GOAL" || detail.includes("own goal");
+}
+
+function resolveEventSide(ev, match) {
+  const side = String(ev?.side || ev?.teamSide || "").toLowerCase();
+  if (side === "home" || side === "h") return "home";
+  if (side === "away" || side === "a") return "away";
+
+  const evTeamId = String(ev?.teamId ?? ev?.team_id ?? "").trim();
+  const homeId = String(match.homeTeamId ?? "").trim();
+  const awayId = String(match.awayTeamId ?? "").trim();
+  if (evTeamId && homeId && evTeamId === homeId) return "home";
+  if (evTeamId && awayId && evTeamId === awayId) return "away";
+
+  const evTeam = canonicalTeamKey(ev?.team || "");
+  const homeKey = canonicalTeamKey(match.homeTeam);
+  const awayKey = canonicalTeamKey(match.awayTeam);
+  if (!evTeam) return null;
+
+  if (evTeam === homeKey || (homeKey && evTeam.includes(homeKey))) return "home";
+  if (evTeam === awayKey || (awayKey && evTeam.includes(awayKey))) return "away";
+  return null;
+}
+
+function hydrateScoresFromEvents(match) {
+  const hasHome =
+    match.homeScore !== null &&
+    match.homeScore !== undefined &&
+    match.homeScore !== "" &&
+    !Number.isNaN(Number(match.homeScore));
+  const hasAway =
+    match.awayScore !== null &&
+    match.awayScore !== undefined &&
+    match.awayScore !== "" &&
+    !Number.isNaN(Number(match.awayScore));
+
+  if (hasHome && hasAway) {
+    return {
+      ...match,
+      homeScore: Number(match.homeScore),
+      awayScore: Number(match.awayScore),
+      scoreDerivedFromEvents: false,
+      scoreMissingFromFeed: false
+    };
+  }
+
+  const events = Array.isArray(match.events) ? match.events : [];
+  let homeGoals = 0;
+  let awayGoals = 0;
+  let counted = 0;
+  let unlabeledGoals = 0;
+
+  for (const ev of events) {
+    if (!isGoalEvent(ev)) continue;
+    const side = resolveEventSide(ev, match);
+    if (!side) {
+      unlabeledGoals += 1;
+      continue;
+    }
+    const ownGoal = isOwnGoalEvent(ev);
+    if (ownGoal) {
+      if (side === "home") awayGoals += 1;
+      else homeGoals += 1;
+    } else if (side === "home") {
+      homeGoals += 1;
+    } else {
+      awayGoals += 1;
+    }
+    counted += 1;
+  }
+
+  const isActiveOrDone =
+    match.status === "LIVE" || match.status === "HT" || match.status === "FT";
+
+  if (counted > 0) {
+    return {
+      ...match,
+      homeScore: hasHome ? Number(match.homeScore) : homeGoals,
+      awayScore: hasAway ? Number(match.awayScore) : awayGoals,
+      goalEventsCount: counted + unlabeledGoals,
+      scoreDerivedFromEvents: true,
+      scoreMissingFromFeed: unlabeledGoals > 0
+    };
+  }
+
+  return {
+    ...match,
+    homeScore: hasHome ? Number(match.homeScore) : null,
+    awayScore: hasAway ? Number(match.awayScore) : null,
+    goalEventsCount: unlabeledGoals,
+    scoreDerivedFromEvents: false,
+    scoreMissingFromFeed: isActiveOrDone && (!hasHome || !hasAway)
+  };
+}
+
 function finalizeMatchStatusAndClock(match) {
   const m = { ...match };
   const rawUpper = String(m.rawStatus || "").toUpperCase();
@@ -489,7 +593,7 @@ function applyMonotonicGuard(match) {
   guarded.venue = guarded.venue || prev.venue || "";
   guarded.events = guarded.events && guarded.events.length ? guarded.events : prev.events || [];
 
-  guarded = finalizeMatchStatusAndClock(guarded);
+  guarded = hydrateScoresFromEvents(finalizeMatchStatusAndClock(guarded));
   lastKnownMatchStates.set(key, guarded);
   return guarded;
 }
@@ -526,6 +630,7 @@ function mapFootballDataMatch(item, todayIso) {
       events.push({
         minute: g.minute != null ? `${g.minute}'` : "",
         team: g.team?.name || "",
+        teamId: g.team?.id ?? null,
         type: "Goal",
         detail: g.scorer?.name || "Goal",
         assist: g.assist?.name || ""
@@ -537,6 +642,7 @@ function mapFootballDataMatch(item, todayIso) {
       events.push({
         minute: b.minute != null ? `${b.minute}'` : "",
         team: b.team?.name || "",
+        teamId: b.team?.id ?? null,
         type: b.card || "Card",
         detail: b.player?.name || "Booking",
         assist: ""
@@ -548,6 +654,7 @@ function mapFootballDataMatch(item, todayIso) {
       events.push({
         minute: s.minute != null ? `${s.minute}'` : "",
         team: s.team?.name || "",
+        teamId: s.team?.id ?? null,
         type: "Substitution",
         detail: `${s.playerIn?.name || "In"} for ${s.playerOut?.name || "Out"}`,
         assist: ""
@@ -558,31 +665,33 @@ function mapFootballDataMatch(item, todayIso) {
   const hNum = ftScore.home !== undefined && ftScore.home !== null ? Number(ftScore.home) : null;
   const aNum = ftScore.away !== undefined && ftScore.away !== null ? Number(ftScore.away) : null;
 
-  return finalizeMatchStatusAndClock({
-    id: "fd-" + String(item.id || `${homeObj.name || "home"}-${awayObj.name || "away"}`),
-    providerId: String(item.id || ""),
-    source: "football-data",
-    competition: canonicalCompetitionName(compObj.name || "Football"),
-    competitionCode: String(compObj.code || "FD").slice(0, 3).toUpperCase(),
-    venue: item.venue || "",
-    status,
-    rawStatus: rawSt,
-    minute: clockLabel,
-    clockLabel,
-    kickoff,
-    matchDay,
-    isToday: matchDay === todayIso,
-    isSample: false,
-    homeTeam: homeObj.name || homeObj.shortName || "Home Team",
-    awayTeam: awayObj.name || awayObj.shortName || "Away Team",
-    homeTeamId: homeObj.id || null,
-    awayTeamId: awayObj.id || null,
-    homeCrest: homeObj.crest || "",
-    awayCrest: awayObj.crest || "",
-    homeScore: showScore && hNum !== null && !Number.isNaN(hNum) ? hNum : null,
-    awayScore: showScore && aNum !== null && !Number.isNaN(aNum) ? aNum : null,
-    events
-  });
+  return hydrateScoresFromEvents(
+    finalizeMatchStatusAndClock({
+      id: "fd-" + String(item.id || `${homeObj.name || "home"}-${awayObj.name || "away"}`),
+      providerId: String(item.id || ""),
+      source: "football-data",
+      competition: canonicalCompetitionName(compObj.name || "Football"),
+      competitionCode: String(compObj.code || "FD").slice(0, 3).toUpperCase(),
+      venue: item.venue || "",
+      status,
+      rawStatus: rawSt,
+      minute: clockLabel,
+      clockLabel,
+      kickoff,
+      matchDay,
+      isToday: matchDay === todayIso,
+      isSample: false,
+      homeTeam: homeObj.name || homeObj.shortName || "Home Team",
+      awayTeam: awayObj.name || awayObj.shortName || "Away Team",
+      homeTeamId: homeObj.id || null,
+      awayTeamId: awayObj.id || null,
+      homeCrest: homeObj.crest || "",
+      awayCrest: awayObj.crest || "",
+      homeScore: showScore && hNum !== null && !Number.isNaN(hNum) ? hNum : null,
+      awayScore: showScore && aNum !== null && !Number.isNaN(aNum) ? aNum : null,
+      events
+    })
+  );
 }
 
 function mapGoalMatch(item, todayIso) {
@@ -648,6 +757,8 @@ function mapGoalMatch(item, todayIso) {
     return {
       minute: min,
       team: (ev.team && (ev.team.name || ev.team)) || ev.teamName || "",
+      teamId: (ev.team && ev.team.id) ?? ev.teamId ?? ev.team_id ?? null,
+      side: ev.side || ev.teamSide || "",
       type: ev.type || "Goal",
       detail: ev.detail || ev.playerName || (ev.player && ev.player.name) || "Event",
       assist: ev.assistName || (ev.assist && ev.assist.name) || ""
@@ -657,42 +768,44 @@ function mapGoalMatch(item, todayIso) {
   const hNum = hScoreRaw !== undefined && hScoreRaw !== null ? Number(hScoreRaw) : null;
   const aNum = aScoreRaw !== undefined && aScoreRaw !== null ? Number(aScoreRaw) : null;
 
-  return finalizeMatchStatusAndClock({
-    id:
-      "ga-" +
-      String(
-        item.id ||
-          item.matchId ||
-          item.fixtureId ||
-          `${homeObj.name || "home"}-${awayObj.name || "away"}`
+  return hydrateScoresFromEvents(
+    finalizeMatchStatusAndClock({
+      id:
+        "ga-" +
+        String(
+          item.id ||
+            item.matchId ||
+            item.fixtureId ||
+            `${homeObj.name || "home"}-${awayObj.name || "away"}`
+        ),
+      providerId: String(item.id || item.matchId || item.fixtureId || ""),
+      source: "goal-api",
+      competition: canonicalCompetitionName(
+        leagueObj.name || item.leagueName || item.competitionName || "Football"
       ),
-    providerId: String(item.id || item.matchId || item.fixtureId || ""),
-    source: "goal-api",
-    competition: canonicalCompetitionName(
-      leagueObj.name || item.leagueName || item.competitionName || "Football"
-    ),
-    competitionCode: String(leagueObj.code || leagueObj.countryCode || "GA")
-      .slice(0, 3)
-      .toUpperCase(),
-    venue: item.venue || item.stadium || "",
-    status,
-    rawStatus: rawSt,
-    minute: clockLabel,
-    clockLabel,
-    kickoff,
-    matchDay,
-    isToday: matchDay === todayIso,
-    isSample: false,
-    homeTeam: homeObj.name || homeObj.shortName || item.homeTeamName || "Home Team",
-    awayTeam: awayObj.name || awayObj.shortName || item.awayTeamName || "Away Team",
-    homeTeamId: homeObj.id || item.homeTeamId || null,
-    awayTeamId: awayObj.id || item.awayTeamId || null,
-    homeCrest: homeObj.logo || homeObj.crest || homeObj.badge || "",
-    awayCrest: awayObj.logo || awayObj.crest || awayObj.badge || "",
-    homeScore: showScore && hNum !== null && !Number.isNaN(hNum) ? hNum : null,
-    awayScore: showScore && aNum !== null && !Number.isNaN(aNum) ? aNum : null,
-    events
-  });
+      competitionCode: String(leagueObj.code || leagueObj.countryCode || "GA")
+        .slice(0, 3)
+        .toUpperCase(),
+      venue: item.venue || item.stadium || "",
+      status,
+      rawStatus: rawSt,
+      minute: clockLabel,
+      clockLabel,
+      kickoff,
+      matchDay,
+      isToday: matchDay === todayIso,
+      isSample: false,
+      homeTeam: homeObj.name || homeObj.shortName || item.homeTeamName || "Home Team",
+      awayTeam: awayObj.name || awayObj.shortName || item.awayTeamName || "Away Team",
+      homeTeamId: homeObj.id || item.homeTeamId || null,
+      awayTeamId: awayObj.id || item.awayTeamId || null,
+      homeCrest: homeObj.logo || homeObj.crest || homeObj.badge || "",
+      awayCrest: awayObj.logo || awayObj.crest || awayObj.badge || "",
+      homeScore: showScore && hNum !== null && !Number.isNaN(hNum) ? hNum : null,
+      awayScore: showScore && aNum !== null && !Number.isNaN(aNum) ? aNum : null,
+      events
+    })
+  );
 }
 
 function mapTheSportsDbEvent(ev, todayIso) {
@@ -726,31 +839,33 @@ function mapTheSportsDbEvent(ev, todayIso) {
       ? prog || "LIVE"
       : "";
 
-  return finalizeMatchStatusAndClock({
-    id: "tsdb-" + String(ev.idEvent),
-    providerId: ev.idEvent != null ? String(ev.idEvent) : "",
-    source: "thesportsdb",
-    competition: canonicalCompetitionName(ev.strLeague || "Soccer"),
-    competitionCode: ev.strCountry ? String(ev.strCountry).slice(0, 3).toUpperCase() : "SD",
-    venue: ev.strVenue || "",
-    status,
-    rawStatus: ev.strStatus || status,
-    minute: clockLabel,
-    clockLabel,
-    kickoff,
-    matchDay,
-    isToday: matchDay === todayIso,
-    isSample: false,
-    homeTeam: ev.strHomeTeam || "Home Team",
-    awayTeam: ev.strAwayTeam || "Away Team",
-    homeTeamId: ev.idHomeTeam || null,
-    awayTeamId: ev.idAwayTeam || null,
-    homeCrest: ev.strHomeTeamBadge || "",
-    awayCrest: ev.strAwayTeamBadge || "",
-    homeScore: isLiveOrFinished && hasNums ? Number(hRaw) : null,
-    awayScore: isLiveOrFinished && hasNums ? Number(aRaw) : null,
-    events: []
-  });
+  return hydrateScoresFromEvents(
+    finalizeMatchStatusAndClock({
+      id: "tsdb-" + String(ev.idEvent),
+      providerId: ev.idEvent != null ? String(ev.idEvent) : "",
+      source: "thesportsdb",
+      competition: canonicalCompetitionName(ev.strLeague || "Soccer"),
+      competitionCode: ev.strCountry ? String(ev.strCountry).slice(0, 3).toUpperCase() : "SD",
+      venue: ev.strVenue || "",
+      status,
+      rawStatus: ev.strStatus || status,
+      minute: clockLabel,
+      clockLabel,
+      kickoff,
+      matchDay,
+      isToday: matchDay === todayIso,
+      isSample: false,
+      homeTeam: ev.strHomeTeam || "Home Team",
+      awayTeam: ev.strAwayTeam || "Away Team",
+      homeTeamId: ev.idHomeTeam || null,
+      awayTeamId: ev.idAwayTeam || null,
+      homeCrest: ev.strHomeTeamBadge || "",
+      awayCrest: ev.strAwayTeamBadge || "",
+      homeScore: isLiveOrFinished && hasNums ? Number(hRaw) : null,
+      awayScore: isLiveOrFinished && hasNums ? Number(aRaw) : null,
+      events: []
+    })
+  );
 }
 
 function getMatchesSnapshot(cachedFlag = true) {
@@ -801,19 +916,8 @@ function upsertMatches(mappedItems) {
   for (const item of mappedItems) {
     if (!item || !isWithinMatchWindow(item.matchDay)) continue;
 
-    const goalCount = Array.isArray(item.events)
-      ? item.events.filter((e) => String(e.type || "").toUpperCase() === "GOAL").length
-      : 0;
-
-    const enriched = {
-      ...item,
-      goalEventsCount: goalCount,
-      scoreMissingFromFeed:
-        (item.status === "LIVE" || item.status === "HT" || item.status === "FT") &&
-        (item.homeScore === null || item.awayScore === null)
-    };
-
-    const guarded = applyMonotonicGuard(enriched);
+    const hydrated = hydrateScoresFromEvents(item);
+    const guarded = applyMonotonicGuard(hydrated);
     const key = matchDedupeKey(guarded);
     const existing = matchesByKey.get(key);
 
@@ -1738,10 +1842,13 @@ app.put("/api/profile", function (req, res) {
 
 // --- Fan Community Chat, Moderation, Reporting & Blocking ---
 const ALLOWED_ROOMS = new Set(["global", "club-arsenal", "club-mancity", "club-realmadrid", "match-live"]);
+function isAllowedRoom(room) {
+  return ALLOWED_ROOMS.has(room) || /^match-[a-zA-Z0-9_-]{1,50}$/.test(room);
+}
 
 app.get("/api/community/messages", function (req, res) {
   const room = String(req.query.room || "global").trim();
-  if (!ALLOWED_ROOMS.has(room)) {
+  if (!isAllowedRoom(room)) {
     return res.status(400).json({ ok: false, error: "Invalid chat room." });
   }
   const auth = getAuthenticatedUser(req);
@@ -1758,7 +1865,7 @@ app.post("/api/community/messages", createRateLimiter("chat-post", 25, 60000), f
   }
   const room = String(req.body?.room || "global").trim();
   const text = String(req.body?.text || "").trim();
-  if (!ALLOWED_ROOMS.has(room)) {
+  if (!isAllowedRoom(room)) {
     return res.status(400).json({ ok: false, error: "Invalid chat room." });
   }
   if (!text || text.length > 240) {
