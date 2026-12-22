@@ -1816,15 +1816,27 @@
       if (sp && !sp.classList.contains("done")) sp.classList.add("done");
     }
 
+    function applySavedTheme() {
+      const savedTheme = localStorage.getItem("mscore_theme");
+      if (savedTheme === "light") document.body.classList.add("light-theme");
+      else if (savedTheme === "dark") document.body.classList.remove("light-theme");
+    }
+
     function syncUserToLocal() {
       if (!currentUser) return;
       if (Array.isArray(currentUser.favClubs)) favClubs = new Set(currentUser.favClubs);
       if (Array.isArray(currentUser.favCompetitions)) favLeagues = new Set(currentUser.favCompetitions);
       if (Array.isArray(currentUser.savedMatches)) savedMatches = new Set(currentUser.savedMatches);
       if (currentUser.preferences?.alerts) alertPrefs = { ...alertPrefs, ...currentUser.preferences.alerts };
-      if (currentUser.preferences?.theme === "light") document.body.classList.add("light-theme");
-      else if (currentUser.preferences?.theme === "dark") document.body.classList.remove("light-theme");
+      if (currentUser.preferences?.theme === "light") {
+        document.body.classList.add("light-theme");
+        localStorage.setItem("mscore_theme", "light");
+      } else if (currentUser.preferences?.theme === "dark") {
+        document.body.classList.remove("light-theme");
+        localStorage.setItem("mscore_theme", "dark");
+      }
     }
+    applySavedTheme();
     syncUserToLocal();
 
     function persistState() {
@@ -2030,7 +2042,12 @@
     }
 
     function renderMatchRightColumn(m) {
-      if (m.statusBucket === "LIVE") return '<div class="live-score-box">' + (m.hasScores ? '<div class="live-score-num">' + escapeHtml(m.homeScore) + " - " + escapeHtml(m.awayScore) + "</div>" : "") + '<div class="live-clock-tag">' + escapeHtml(m.clockText || "LIVE") + "</div></div>";
+      if (m.statusBucket === "LIVE") {
+        const scoreHtml = m.hasScores
+          ? '<div class="live-score-num">' + escapeHtml(m.homeScore) + " - " + escapeHtml(m.awayScore) + "</div>"
+          : '<div class="live-score-num" style="color:var(--muted);">—</div>';
+        return '<div class="live-score-box">' + scoreHtml + '<div class="live-clock-tag">' + escapeHtml(m.clockText || "LIVE") + "</div></div>";
+      }
       if (m.statusBucket === "FINISHED") return '<div class="live-score-box"><div class="live-score-num">' + (m.hasScores ? escapeHtml(m.homeScore) + " - " + escapeHtml(m.awayScore) : "Final") + '</div><div class="live-clock-tag ft-tag">' + escapeHtml(m.clockText || "FT") + "</div></div>";
       return '<div class="live-score-box"><div class="kickoff-datetime">' + escapeHtml(m.kickoffDateLabel) + '</div><div class="kickoff-subtime">' + escapeHtml(m.kickoffTimeLabel) + '</div><div class="live-clock-tag ns-tag">UPCOMING</div></div>';
     }
@@ -2155,7 +2172,7 @@
     }
 
     function renderHomeCompactNotes() {
-      setHtmlSafe("homeNewsCompactList", NEWS_ARTICLES.slice(0, 2).map((a) => '<div class="news-mini" data-article-id="' + escapeHtml(a.id) + '">' + renderNewsThumb(a) + '<div><div class="news-mini-title">' + a.title + '</div><div class="news-meta">' + escapeHtml(a.category) + "</div></div></div>").join(""));
+      setHtmlSafe("homeNewsCompactList", NEWS_ARTICLES.slice(0, 2).map((a) => '<div class="news-mini" data-article-id="' + escapeHtml(a.id) + '">' + renderNewsThumb(a) + '<div><div class="news-mini-title">' + escapeHtml(a.title) + '</div><div class="news-meta">' + escapeHtml(a.category) + "</div></div></div>").join(""));
     }
 
     async function loadScorersAndRender() {
@@ -2224,7 +2241,7 @@
     }
     function renderNewsPage() {
       const list = newsPageCat === "ALL" ? NEWS_ARTICLES : NEWS_ARTICLES.filter((a) => a.category === newsPageCat);
-      setHtmlSafe("newsPageGrid", list.map((a) => '<div class="fixture-item" data-article-id="' + escapeHtml(a.id) + '" style="cursor:pointer;"><div class="fixture-top"><span style="color:var(--gold); font-weight:800;">' + escapeHtml(a.tag) + "</span><span>" + escapeHtml(a.time) + '</span></div><div style="display:flex; align-items:center; gap:8px;">' + renderNewsThumb(a) + "<strong>" + a.title + '</strong></div><p style="font-size:0.74rem; color:var(--muted);">' + escapeHtml(a.summary) + "</p></div>").join(""));
+      setHtmlSafe("newsPageGrid", list.map((a) => '<div class="fixture-item" data-article-id="' + escapeHtml(a.id) + '" style="cursor:pointer;"><div class="fixture-top"><span style="color:var(--gold); font-weight:800;">' + escapeHtml(a.tag) + "</span><span>" + escapeHtml(a.time) + '</span></div><div style="display:flex; align-items:center; gap:8px;">' + renderNewsThumb(a) + "<strong>" + escapeHtml(a.title) + '</strong></div><p style="font-size:0.74rem; color:var(--muted);">' + escapeHtml(a.summary) + "</p></div>").join(""));
     }
 
     async function renderFullLeaguePage() {
@@ -2527,7 +2544,11 @@
         if (window.innerWidth <= 780) document.getElementById("sidebar")?.classList.remove("open");
         else document.getElementById("appShell")?.classList.toggle("collapsed");
       });
-      document.getElementById("themeBtn")?.addEventListener("click", () => { document.body.classList.toggle("light-theme"); syncProfileToBackend(); });
+      document.getElementById("themeBtn")?.addEventListener("click", () => {
+        document.body.classList.toggle("light-theme");
+        localStorage.setItem("mscore_theme", document.body.classList.contains("light-theme") ? "light" : "dark");
+        syncProfileToBackend();
+      });
 
       document.body.addEventListener("click", (e) => {
         const actionEl = e.target.closest("[data-action]");
@@ -2572,7 +2593,7 @@
       document.getElementById("expandLiveBtn")?.addEventListener("click", (e) => { liveExpanded = !liveExpanded; document.getElementById("homeLiveList")?.classList.toggle("expanded", liveExpanded); e.currentTarget.textContent = liveExpanded ? "Collapse ↑" : "Expand →"; });
       document.getElementById("livePageRefreshBtn")?.addEventListener("click", () => refreshMatchesFromBackend(true));
       document.getElementById("livePageStatusFilters")?.addEventListener("click", (e) => { const btn = e.target.closest("[data-lstatus]"); if (!btn) return; livePageStatusFilter = btn.dataset.lstatus; renderLivePage(); });
-      document.getElementById("livePageLeagueFilters")?.addEventListener("click", (e) => { const btn = e.target.closest("[data-livepage-league]"); if (!btn) return; homeLeagueFilter = btn.dataset.livepage-league; renderLivePage(); });
+      document.getElementById("livePageLeagueFilters")?.addEventListener("click", (e) => { const btn = e.target.closest("[data-livepage-league]"); if (!btn) return; homeLeagueFilter = btn.dataset.livepageLeague; renderLivePage(); });
       document.getElementById("matchesModeTabs")?.addEventListener("click", (e) => { const btn = e.target.closest("[data-mmode]"); if (!btn) return; matchesMode = btn.dataset.mmode; document.querySelectorAll("#matchesModeTabs [data-mmode]").forEach((b) => b.classList.toggle("active", b === btn)); renderMatchesExplorer(); });
       document.getElementById("matchesLeagueSelect")?.addEventListener("change", renderMatchesExplorer);
       document.getElementById("matchesTeamFilter")?.addEventListener("input", renderMatchesExplorer);
@@ -2667,7 +2688,7 @@
       searchInput?.addEventListener("input", () => renderSearchDropdown(searchInput.value));
       searchInput?.addEventListener("focus", () => renderSearchDropdown(searchInput.value));
       searchInput?.addEventListener("keydown", (e) => { if (e.key === "Enter" && searchInput.value.trim()) { searchHistory = [searchInput.value.trim(), ...searchHistory.filter((x) => x !== searchInput.value.trim())].slice(0, 6); persistState(); } });
-      document.getElementById("clearSearchBtn")?.addEventListener("click", () => { searchInput.value = ""; renderSearchDropdown(""); });
+      document.getElementById("clearSearchBtn")?.addEventListener("click", () => { if (searchInput) searchInput.value = ""; renderSearchDropdown(""); });
       document.addEventListener("click", (e) => { if (!e.target.closest(".search-wrapper")) document.getElementById("searchDropdown")?.classList.remove("open"); });
       document.getElementById("notifCenterBtn")?.addEventListener("click", () => { const alerts = getActiveAlerts(); openModal("Match Alerts (" + alerts.length + ")", alerts.length ? alerts.map((a) => '<div class="fixture-item"><strong>' + escapeHtml(a.title) + '</strong><span style="font-size:0.72rem; color:var(--muted);">' + escapeHtml(a.meta) + "</span></div>").join("") : "<p>No alerts for saved items yet.</p>"); });
       document.getElementById("closeModalBtn")?.addEventListener("click", () => document.getElementById("globalModal")?.classList.remove("open"));
@@ -2678,6 +2699,7 @@
     }
 
     function initApp() {
+      applySavedTheme();
       persistState();
       renderHomeTopLeagues();
       renderHomeCompactNotes();
